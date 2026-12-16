@@ -182,7 +182,7 @@ VerticalLayoutMetrics verticalMetrics(int x, int y, int w, int h) {
     m.w = w;
     m.h = h;
     m.rowAdvance = g_font.lineHeight() + 2;
-    m.colAdvance = g_font.lineHeight() + 6;
+    m.colAdvance = textLineSpacing() + 2;  // 竖排「行距」体现为列间距
     m.rows = std::max(1, h / m.rowAdvance);
     m.cols = std::max(1, w / m.colAdvance);
     return m;

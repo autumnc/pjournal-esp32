@@ -85,6 +85,7 @@ static const SettingField SETTINGS_FIELDS[] = {
     {"version_history", "版本历史", false, false, SG_EDITOR},
     {"md_render", "Markdown渲染", false, false, SG_EDITOR},
     {"first_line_indent", "首行缩进", false, false, SG_EDITOR},
+    {"_line_spacing", "行距", false, true, SG_EDITOR},
     {"show_line_numbers", "显示行号", false, false, SG_EDITOR},
     {"vi_mode", "Vi 模式", false, false, SG_EDITOR},
     {"_font_size", "字体大小", false, true, SG_EDITOR},
@@ -209,6 +210,19 @@ static int verticalRefLineStyleIndex(const char *k) {
 static const char *verticalRefLineStyleNext(int idx) {
     int n = (int)(sizeof(VERTICAL_REF_LINE_STYLE_OPTS) / sizeof(VERTICAL_REF_LINE_STYLE_OPTS[0]));
     return VERTICAL_REF_LINE_STYLE_OPTS[(idx + 1) % n].key;
+}
+// 正文行距 key↔中文名(顺序即循环顺序)
+static const TimbreOpt LINE_SPACING_OPTS[] = {
+    {"compact", "紧凑"}, {"normal", "标准"}, {"loose", "宽松"}, {"wide", "超宽"},
+};
+static int lineSpacingIndex(const char *k) {
+    for (int i = 0; i < (int)(sizeof(LINE_SPACING_OPTS) / sizeof(LINE_SPACING_OPTS[0])); i++)
+        if (strcmp(k, LINE_SPACING_OPTS[i].key) == 0) return i;
+    return 1;  // 默认标准
+}
+static const char *lineSpacingNext(int idx) {
+    int n = (int)(sizeof(LINE_SPACING_OPTS) / sizeof(LINE_SPACING_OPTS[0]));
+    return LINE_SPACING_OPTS[(idx + 1) % n].key;
 }
 // 语音识别服务 key↔中文名
 static const TimbreOpt VOICE_ASR_SERVICE_OPTS[] = {
@@ -866,7 +880,7 @@ static void drawTemplatePreview() {
     int ly = contentY;
     for (int idx = st.tplPreviewScroll; idx < (int)st.tplPreviewVrows.size(); idx++) {
         if (idx > st.tplPreviewScroll) {
-            ly += LINE_SPACING + vrowGapBefore(st.tplPreviewVrows, idx, &st.tplPreviewMd);
+            ly += textLineSpacing() + vrowGapBefore(st.tplPreviewVrows, idx, &st.tplPreviewMd);
             if (ly + g_font.descent() > contentMaxY) break;
         }
         auto &vr = st.tplPreviewVrows[idx];
@@ -1868,6 +1882,11 @@ AppState screen_settings_handle(int key, ScreenContext &ctx) {
                 g_settings.setString("font_size", std::to_string(newSize));
                 return APP_SETTINGS;
             }
+            if (strcmp(f.key, "_line_spacing") == 0) {
+                g_settings.setString("line_spacing",
+                    lineSpacingNext(lineSpacingIndex(g_settings.lineSpacingMode().c_str())));
+                return APP_SETTINGS;
+            }
             if (strcmp(f.key, "_input_mode") == 0) {
                 std::string next = (g_settings.inputMode() == "typewriter") ? "normal" : "typewriter";
                 g_settings.setString("input_mode", next);
@@ -1977,6 +1996,9 @@ static void drawSettingsBrowse(bool doCommit) {
         if (f.action) {
             if (strcmp(f.key, "_font_size") == 0) {
                 snprintf(buf, sizeof(buf), "▶ %s: %dpt", f.label, g_settings.fontSize());
+            } else if (strcmp(f.key, "_line_spacing") == 0) {
+                snprintf(buf, sizeof(buf), "▶ %s: %s", f.label,
+                         LINE_SPACING_OPTS[lineSpacingIndex(g_settings.lineSpacingMode().c_str())].label);
             } else if (strcmp(f.key, "_polish_prompt") == 0) {
                 snprintf(buf, sizeof(buf), "▶ %s: %s", f.label,
                          g_settings.polishPrompt().empty() ? "(未设置)" : "(已设置)");

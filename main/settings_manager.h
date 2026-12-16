@@ -36,6 +36,8 @@ public:
     bool sleepScreen();
     bool markdownRender();
     bool firstLineIndent();
+    std::string lineSpacingMode();  // "compact" / "normal"(默认) / "loose" / "wide"
+    int lineSpacingGap();           // 正文行距在字高之外额外留出的像素
     bool showLineNumbers();  // 编辑区左侧显示绝对行号，默认关
     bool viMode();           // vi 键位模式，默认关
     bool versionHistory();

@@ -1086,7 +1086,7 @@ AppState screen_viewer_handle(int key, ScreenContext &ctx) {
     int ly = contentY;
     for (int idx = g_viewer.scroll; idx < (int)vrows.size(); idx++) {
         if (idx > g_viewer.scroll) {
-            ly += LINE_SPACING + vrowGapBefore(vrows, idx, &mdInfo);
+            ly += textLineSpacing() + vrowGapBefore(vrows, idx, &mdInfo);
             if (ly + g_font.descent() > contentMaxY) break;
         }
         auto &vr = vrows[idx];
@@ -1235,7 +1235,7 @@ static void drawHistoryPreview() {
     int ly = contentY;
     for (int idx = g_history.previewScroll; idx < (int)vrows.size(); idx++) {
         if (idx > g_history.previewScroll) {
-            ly += LINE_SPACING + vrowGapBefore(vrows, idx, &mdInfo);
+            ly += textLineSpacing() + vrowGapBefore(vrows, idx, &mdInfo);
             if (ly + g_font.descent() > contentMaxY) break;
         }
         auto &vr = vrows[idx];

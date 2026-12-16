@@ -221,6 +221,10 @@ static int mdIndentCells(const std::string &line) {
     return mdPrefixLen(line) > 0 ? 2 : 0;  // heading
 }
 
+int textLineSpacing() {
+    return g_font.lineHeight() + g_settings.lineSpacingGap();
+}
+
 std::vector<VRow> buildVrows(const std::vector<std::string> &lines,
                              const std::vector<MdLineInfo> *mdInfoIn,
                              const std::set<int> *foldedHeadings,
@@ -239,8 +243,17 @@ std::vector<VRow> buildVrows(const std::vector<std::string> &lines,
         if (folding && hidden[li]) continue;
         const auto &line = lines[li];
         int len = (int)line.length();
+        int firstIndent = 0;
+        if (firstLineIndent && mdInfoPtr) {
+            const MdLineInfo &info = (*mdInfoPtr)[li];
+            if (info.headingLevel == 0 && !info.list && !info.task &&
+                !info.quote && !info.inCodeBlock && !info.hr) {
+                firstIndent = 4;  // two Chinese-width characters
+            }
+        }
         if (len == 0) {
-            vrows.push_back({li, 0, 0});
+            // 空行也按首行缩进占位,光标落在缩进后的位置而不是顶格
+            vrows.push_back({li, 0, 0, firstIndent});
             continue;
         }
         int maxc = SCREEN_W / g_font.halfAdvance() - reserveCells;
@@ -253,14 +266,6 @@ std::vector<VRow> buildVrows(const std::vector<std::string> &lines,
             indent = 4;
         }
         int prefixEnd = mdPrefixLen(line);
-        int firstIndent = 0;
-        if (firstLineIndent && mdInfoPtr) {
-            const MdLineInfo &info = (*mdInfoPtr)[li];
-            if (info.headingLevel == 0 && !info.list && !info.task &&
-                !info.quote && !info.inCodeBlock && !info.hr) {
-                firstIndent = 4;  // two Chinese-width characters
-            }
-        }
         int pos = 0;
         while (pos < len) {
             int cells = 0;
@@ -306,9 +311,10 @@ std::vector<VRow> buildVrows(const std::vector<std::string> &lines,
 }
 
 // ── 横排段落间距 ──────────────────────────────────────────────────────────
-// 日记段落之间不加空行,硬换行即段落边界。相邻两个非空普通正文行之间额外
-// 留 PARAGRAPH_GAP;空行自身已占一行,Markdown 结构行(标题/列表/引用/代码/
-// 分隔线)保持紧凑,避免多类间距叠加。
+// 日记段落之间不加空行,硬换行即段落边界。相邻两个普通正文行之间额外留
+// PARAGRAPH_GAP;空行同样按正文行参与间距(它只是没字的一行),这样空行光标
+// 的纵向位置与「在该行打字后」完全一致,不会偏高一个 PARAGRAPH_GAP,打字时
+// 整行也不会往下跳。Markdown 结构行(标题/列表/引用/代码/分隔线)保持紧凑。
 static bool mdProseLine(const MdLineInfo &i) {
     return i.headingLevel == 0 && !i.list && !i.task && !i.quote &&
            !i.inCodeBlock && !i.hr;
@@ -320,7 +326,6 @@ int vrowGapBefore(const std::vector<VRow> &vrows, int idx,
     const VRow &cur = vrows[idx];
     const VRow &prev = vrows[idx - 1];
     if (cur.start != 0 || cur.lineIdx == prev.lineIdx) return 0;  // 段内折行
-    if (cur.end <= cur.start || prev.end <= prev.start) return 0;  // 相邻有空行
     if (mdInfo) {
         if (cur.lineIdx >= (int)mdInfo->size() || prev.lineIdx >= (int)mdInfo->size())
             return PARAGRAPH_GAP;
@@ -335,7 +340,7 @@ static int vrowOffset(const std::vector<VRow> &vrows, int anchor, int idx,
                       const std::vector<MdLineInfo> *mdInfo) {
     int off = 0;
     for (int k = anchor + 1; k <= idx; k++)
-        off += LINE_SPACING + vrowGapBefore(vrows, k, mdInfo);
+        off += textLineSpacing() + vrowGapBefore(vrows, k, mdInfo);
     return off;
 }
 
@@ -344,7 +349,7 @@ int vrowOffsetFrom(const std::vector<VRow> &vrows, int scroll, int idx,
     if (idx <= scroll) return 0;
     int lead = scroll < 0 ? -scroll : 0;
     int base = scroll < 0 ? 0 : scroll;
-    return lead * LINE_SPACING + vrowOffset(vrows, base, idx, mdInfo);
+    return lead * textLineSpacing() + vrowOffset(vrows, base, idx, mdInfo);
 }
 
 // 可视判据:基线离顶部 off 的行,其字身下缘 off+descent 仍在 height 内。
@@ -356,7 +361,7 @@ int vrowFitCount(const std::vector<VRow> &vrows, int scroll, int height,
                  const std::vector<MdLineInfo> *mdInfo) {
     int lead = scroll < 0 ? -scroll : 0;
     int base = scroll < 0 ? 0 : scroll;
-    int rem = height - lead * LINE_SPACING;
+    int rem = height - lead * textLineSpacing();
     int n = lead;
     int off = 0;
     int idx = base;
@@ -364,7 +369,7 @@ int vrowFitCount(const std::vector<VRow> &vrows, int scroll, int height,
         if (!vrowFits(off, rem)) break;
         n++;
         idx++;
-        off += LINE_SPACING + vrowGapBefore(vrows, idx, mdInfo);
+        off += textLineSpacing() + vrowGapBefore(vrows, idx, mdInfo);
     }
     return n < 1 ? 1 : n;
 }
@@ -375,7 +380,7 @@ int vrowScrollToShow(const std::vector<VRow> &vrows, int idx, int height,
     if (idx >= (int)vrows.size()) idx = (int)vrows.size() - 1;
     int s = idx, off = 0;
     while (s > 0) {
-        int step = LINE_SPACING + vrowGapBefore(vrows, s, mdInfo);
+        int step = textLineSpacing() + vrowGapBefore(vrows, s, mdInfo);
         if (!vrowFits(off + step, height)) break;
         off += step;
         s--;
@@ -389,14 +394,14 @@ int vrowScrollCenter(const std::vector<VRow> &vrows, int idx, int height,
     int half = height / 2;
     int s = idx, off = 0;
     while (s > 0) {
-        int step = LINE_SPACING + vrowGapBefore(vrows, s, mdInfo);
+        int step = textLineSpacing() + vrowGapBefore(vrows, s, mdInfo);
         if (off + step > half) break;
         off += step;
         s--;
     }
     // 光标上方不足半屏时用负 slot 补足顶部留白(保留打字机模式原有观感)
     if (s == 0 && off < half)
-        return -((half - off + LINE_SPACING - 1) / LINE_SPACING);
+        return -((half - off + textLineSpacing() - 1) / textLineSpacing());
     return s;
 }
 

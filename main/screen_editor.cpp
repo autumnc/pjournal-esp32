@@ -427,7 +427,8 @@ static bool moveCursorVertical(int step, const std::vector<VRow> &vrows) {
 
 // 一屏可显示的行数(减去状态栏并留一行上下文), 作为 PageUp/PageDown 的翻页步长。
 static int editorPageRows() {
-    int rows = (STATUS_Y - FONT_H + LINE_SPACING - 1) / LINE_SPACING - 1;
+    int ls = textLineSpacing();
+    int rows = (STATUS_Y - FONT_H + ls - 1) / ls - 1;
     if (rows < 1) rows = 1;
     return rows;
 }
@@ -2135,17 +2136,18 @@ static void drawEditor() {
 
     int visibleVrows = vrowFitCount(vrows, g_editor.scroll, visibleHeight, &mdInfo);
     if (visibleVrows < 1) visibleVrows = 1;
-    // 负 scroll 时首行不落在 y,而是下方 lead*LINE_SPACING 处
+    // 负 scroll 时首行不落在 y,而是下方 lead*textLineSpacing() 处
     const int drawBase = g_editor.scroll < 0 ? 0 : g_editor.scroll;
+    const int lineSpacing = textLineSpacing();
     int textX = editorTextX();
     bool gutter = editorLineNumbersOn();
     int gutterDigits = editorGutterDigits();
-    int ly = y + (drawBase - g_editor.scroll) * LINE_SPACING;
+    int ly = y + (drawBase - g_editor.scroll) * lineSpacing;
     int prevDrawn = -1;
     for (int i = 0; i < visibleVrows; i++) {
         int idx = g_editor.scroll + i;
         if (idx < 0 || idx >= (int)vrows.size()) continue;  // 打字机留白行
-        if (prevDrawn >= 0) ly += LINE_SPACING + vrowGapBefore(vrows, idx, &mdInfo);
+        if (prevDrawn >= 0) ly += lineSpacing + vrowGapBefore(vrows, idx, &mdInfo);
         prevDrawn = idx;
         auto &vr = vrows[idx];
         // 行号只标在硬行首行的视觉行, 续行留空; 右对齐在槽内
@@ -2170,12 +2172,12 @@ static void drawEditor() {
         TextPos selStart, selEnd;
         if (viVisual) viVisualRange(selStart, selEnd);
         else getSelRange(selStart, selEnd);
-        int selLy = y + (drawBase - g_editor.scroll) * LINE_SPACING;
+        int selLy = y + (drawBase - g_editor.scroll) * lineSpacing;
         int prevSel = -1;
         for (int i = 0; i < visibleVrows; i++) {
             int vrIdx = g_editor.scroll + i;
             if (vrIdx < 0 || vrIdx >= (int)vrows.size()) continue;  // 打字机留白行
-            if (prevSel >= 0) selLy += LINE_SPACING + vrowGapBefore(vrows, vrIdx, &mdInfo);
+            if (prevSel >= 0) selLy += lineSpacing + vrowGapBefore(vrows, vrIdx, &mdInfo);
             prevSel = vrIdx;
             auto &vr = vrows[vrIdx];
             int lineIdx = vr.lineIdx;

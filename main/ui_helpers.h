@@ -28,6 +28,8 @@ struct VRow { int lineIdx; int start; int end; int indentCells = 0; };
 #define STATUS_H (g_font.lineHeight())
 #define VISIBLE_LINES ((SCREEN_H - STATUS_H) / FONT_H)
 #define LINE_SPACING (g_font.lineHeight() + 4)
+// 正文行距(横排 vrow 间距 / 竖排列距),受设置「行距」影响;菜单/列表仍用 LINE_SPACING
+int textLineSpacing();
 #define STATUS_Y (SCREEN_H - FONT_H - 2)
 
 // IME singleton (defined in ui_helpers.cpp)
