@@ -54,7 +54,7 @@ bool app_editor_toc_active();
 
 // vi normal/visual 或命令行激活时, 屏蔽全局输入法切换
 bool app_editor_vi_ime_blocked();
-// vi 命令行(: / ?)是否激活, 屏蔽全局 Ctrl+I 与物理按键浮层
+// vi 命令行(: / ?)是否激活, 屏蔽全局 Alt+I 与物理按键浮层
 bool app_editor_vi_cmdline_active();
 
 // Get editor text for Flomo sending

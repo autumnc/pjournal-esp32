@@ -54,6 +54,8 @@ void ui_draw_text(int x, int y, const char *text, bool invert = false, bool bold
 void ui_draw_text_centered(int y, const char *text, bool invert = false, bool bold = false);
 void ui_show_message(const char *msg, int duration = 2000);
 void ui_show_message_centered(const char *msg);
+// 浮动提示框: 盖在最近提交的画面上显示, 不整屏清空; 显示完恢复底层画面。
+void ui_show_floating_message(const char *msg, int duration_ms = 1500);
 
 // Battery ADC
 void battery_init();

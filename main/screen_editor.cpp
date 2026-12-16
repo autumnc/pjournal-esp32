@@ -135,7 +135,7 @@ struct EditorState {
     bool mdInfoDirty = true;
     std::vector<MdLineInfo> cachedMdInfo;
     bool cachedMdOn = false;
-    // 折叠的标题行号(Ctrl+T 切换)。视图态:不随文本持久化,按行号平移维护。
+    // 折叠的标题行号(Alt+Z 切换)。视图态:不随文本持久化,按行号平移维护。
     std::set<int> foldedHeadings;
     std::vector<EditorSnapshot> undoStack;
     std::vector<EditorSnapshot> redoStack;
@@ -619,6 +619,135 @@ static void clearUndoHistory() {
     g_editor.redoBytes = 0;
     g_editor.lastUndoGroup = UndoGroup::None;
     g_editor.lastUndoTime = 0;
+}
+
+// ── Markdown 语法快捷操作(对齐 pjournal-lvgl) ─────────────────────────────
+// 以下操作都会记撤销快照、清掉选区、更新自动保存计时。
+
+// 给选区包上 Markdown 行内标记,光标落到闭标记之后。不显示状态提示。
+static bool editorWrapSelection(const char *mark) {
+    if (!g_editor.hasSelection) return false;
+    std::string sel = getSelectedText();
+    if (sel.empty()) return false;
+    g_ime.cancelComposition();  // 文档将被改写, 丢掉未上屏的拼音组合
+    recordUndoSnapshot(UndoGroup::Structural);
+    deleteSelection();
+    int outCy = g_editor.cy, outCx = g_editor.cx;
+    std::string ins = std::string(mark) + sel + mark;
+    insertMultilineAt(g_editor.cy, g_editor.cx, ins, outCy, outCx);
+    g_editor.cy = outCy;
+    g_editor.cx = outCx;
+    g_editor.targetCx = -1;
+    clearSelection();
+    markDirty();
+    g_editor.autoSaveTime = esp_timer_get_time() + 3000000;
+    g_editor.modifiedSinceSave = true;
+    return true;
+}
+
+// 把光标所在行设成指定层级的标题:去掉旧的 # 前缀,换成新层级,保留原有正文。
+static bool editorSetHeadingLevel(int level) {
+    if (level < 1 || level > 6) return false;
+    if (g_editor.cy < 0 || g_editor.cy >= (int)g_editor.lines.size()) return false;
+    std::string line = g_editor.lines[g_editor.cy];
+    int oldLen = (int)line.size();
+    size_t lead = 0;
+    while (lead < line.size() && line[lead] == ' ') lead++;
+    size_t h = 0;
+    while (lead + h < line.size() && line[lead + h] == '#' && h < 6) h++;
+    size_t body = lead;
+    if (h >= 1 && (lead + h == line.size() || line[lead + h] == ' ')) {
+        body = lead + h;
+        while (body < line.size() && line[body] == ' ') body++;
+    }
+    std::string newline = line.substr(0, lead) + std::string((size_t)level, '#') + " " +
+                          line.substr(body);
+    if (newline == line) return false;
+    g_ime.cancelComposition();  // 文档将被改写, 丢掉未上屏的拼音组合
+    int delta = (int)newline.size() - oldLen;
+    int newLen = (int)newline.size();
+    auto mapPos = [&](int oldPos) -> int {
+        if (oldPos < 0) return oldPos;
+        if (oldPos < (int)lead) return oldPos;
+        int p;
+        if (oldPos >= oldLen) p = oldPos + delta;
+        else if (oldPos <= (int)body) p = (int)lead + level + 1;
+        else p = oldPos + delta;
+        if (p < 0) p = 0;
+        if (p > newLen) p = newLen;
+        return p;
+    };
+    int oldCx = g_editor.cx;
+    int oldAnchorCx = g_editor.selAnchorCx;
+    bool anchorHere = g_editor.hasSelection && g_editor.selAnchorCy == g_editor.cy;
+    int newCx = mapPos(oldCx);
+    int newAnchorCx = anchorHere ? mapPos(oldAnchorCx) : oldAnchorCx;
+    recordUndoSnapshot(UndoGroup::Structural);
+    g_editor.lines[g_editor.cy] = newline;
+    g_editor.cx = newCx;
+    if (anchorHere) {
+        g_editor.selAnchorCx = newAnchorCx;
+        if (newAnchorCx == newCx) g_editor.hasSelection = false;
+    }
+    g_editor.targetCx = -1;
+    markDirty();
+    g_editor.autoSaveTime = esp_timer_get_time() + 3000000;
+    g_editor.modifiedSinceSave = true;
+    return true;
+}
+
+// 在当前行下一行插入列表项;当前行是空行时直接把它变成列表项。
+static bool editorInsertListLine(const char *mark, const char *status, ScreenContext &ctx) {
+    if (g_editor.cy < 0 || g_editor.cy >= (int)g_editor.lines.size()) return false;
+    const bool blankLine =
+        g_editor.lines[g_editor.cy].find_first_not_of(" \t") == std::string::npos;
+    size_t mlen = strlen(mark);
+    g_ime.cancelComposition();  // 文档将被改写, 丢掉未上屏的拼音组合
+    recordUndoSnapshot(UndoGroup::Structural);
+    if (blankLine) {
+        g_editor.lines[g_editor.cy] = mark;
+    } else {
+        g_editor.lines.insert(g_editor.lines.begin() + g_editor.cy + 1, mark);
+        foldLinesInserted(g_editor.cy + 1, 1);
+        g_editor.cy++;
+    }
+    g_editor.cx = (int)mlen;
+    g_editor.targetCx = -1;
+    clearSelection();
+    markDirty();
+    g_editor.autoSaveTime = esp_timer_get_time() + 3000000;
+    g_editor.modifiedSinceSave = true;
+    if (status) { ctx.statusMessage = status; ctx.statusDuration = 30; }
+    return true;
+}
+
+// 把选区文字变成链接文字,补成 [文字]() 并把光标放进括号里等着填 URL。
+static bool editorMakeLink(ScreenContext &ctx) {
+    if (!g_editor.hasSelection) {
+        ctx.statusMessage = "先选中链接文字";
+        ctx.statusDuration = 30;
+        return false;
+    }
+    std::string sel = getSelectedText();
+    if (sel.empty()) {
+        ctx.statusMessage = "先选中链接文字";
+        ctx.statusDuration = 30;
+        return false;
+    }
+    g_ime.cancelComposition();  // 文档将被改写, 丢掉未上屏的拼音组合
+    recordUndoSnapshot(UndoGroup::Structural);
+    deleteSelection();
+    int outCy = g_editor.cy, outCx = g_editor.cx;
+    std::string ins = "[" + sel + "]()";
+    insertMultilineAt(g_editor.cy, g_editor.cx, ins, outCy, outCx);
+    g_editor.cy = outCy;
+    g_editor.cx = (outCx > 0) ? outCx - 1 : 0;  // 光标落在 ( 与 ) 之间
+    g_editor.targetCx = -1;
+    clearSelection();
+    markDirty();
+    g_editor.autoSaveTime = esp_timer_get_time() + 3000000;
+    g_editor.modifiedSinceSave = true;
+    return true;
 }
 
 static void loadQuickEditFile() {
@@ -1502,10 +1631,16 @@ static const char *HELP_LINES[] = {
     "Ctrl+Z撤销  Ctrl+R重做",
     "Ctrl+S保存  Ctrl+Q退出",
     "Alt+O大纲目录",
+    "Alt+Z折叠/展开标题",
+    "Alt+I灵感面板",
     "Ctrl+O润色选区",
     "Ctrl+M Markdown渲染开关",
-    "Ctrl+T折叠/展开标题",
-    "Ctrl+I灵感面板",
+    "Ctrl+1-6 标题级别",
+    "Ctrl+T 任务列表",
+    "Ctrl+- 无序列表 Ctrl+0有序",
+    "Ctrl+L 选区转链接",
+    "Ctrl+B/I/U 加粗斜体下划线",
+    "Ctrl+H/@/^ 高亮/代码/删除线",
     "Ctrl+F发送Flomo",
     "Ctrl+Y历史版本",
     "Ctrl+N/P快捷编辑文件",
@@ -1518,7 +1653,7 @@ static const char *HELP_LINES[] = {
     "PgUp/PgDn 翻页",
     "双击BOOT全文润色",
     "双击USER语音听写",
-    "Ctrl+0-9快捷编辑文件切换",
+    "F1-F10快捷编辑文件切换",
     "-- Vi 模式 --",
     "i a I A o O 进入插入  Esc回普通",
     "hjkl w b e 0 ^ $ gg G 移动",
@@ -4638,6 +4773,63 @@ AppState screen_editor_handle(int key, ScreenContext &ctx) {
         return APP_EDITOR;
     }
 
+    // ── Markdown 语法快捷键(对齐 pjournal-lvgl) ──────────────────────────
+    // 放在 vi 分发与输入法之前: 专用键码既不会被 vi normal 当成未知特殊键
+    // 吞掉, 也不会被输入法当成普通标点。Ctrl+B/U 在 vi normal/visual 里是
+    // 翻页键, 因此行内格式只在 Insert 模式且有选区时生效。
+    // 命令行输入期间所有按键归命令行, 否则 Ctrl+L/Ctrl+1 等会绕过命令行改正文。
+    if (!(g_settings.viMode() && g_editor.vi.cmdlineActive)) {
+        if (key == KEY_ALT_Z) {
+            // Alt+Z → 折叠/展开当前标题下的正文
+            const auto &mi = getMdInfo(g_settings.markdownRender());
+            if (g_editor.cy >= 0 && g_editor.cy < (int)mi.size() && mi[g_editor.cy].headingLevel > 0) {
+                if (!g_editor.foldedHeadings.erase(g_editor.cy))
+                    g_editor.foldedHeadings.insert(g_editor.cy);
+                g_editor.vrowsDirty = true;  // 纯视图态,不进撤销快照
+            }
+            ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
+        }
+        if (key >= KEY_HEADING_BASE && key < KEY_HEADING_BASE + 6) {
+            // Ctrl+1..6 → 当前行设为 1..6 级标题
+            editorSetHeadingLevel(key - KEY_HEADING_BASE + 1);
+            ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
+        }
+        if (key == 0x14 || key == KEY_UNORDERED_LIST || key == KEY_ORDERED_LIST) {
+            // Ctrl+T / Ctrl+- / Ctrl+0 → 任务/无序/有序列表
+            const char *mark = (key == 0x14) ? "- [ ] "
+                             : (key == KEY_UNORDERED_LIST) ? "- " : "1. ";
+            const char *status = (key == 0x14) ? "已插入任务列表"
+                               : (key == KEY_UNORDERED_LIST) ? "已插入无序列表"
+                                                             : "已插入有序列表";
+            editorInsertListLine(mark, status, ctx);
+            ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
+        }
+        if (key == 0x0C) {
+            // Ctrl+L → 选区文字转链接, 光标落到括号内
+            editorMakeLink(ctx);
+            ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
+        }
+        {
+            const bool wrapKey = key == 0x02 || key == KEY_CTRL_I || key == 0x15 ||
+                                 key == KEY_CTRL_H || key == KEY_INLINE_CODE || key == KEY_STRIKE;
+            if (wrapKey && app_editor_has_selection()) {
+                const char *mark = "**";
+                if (key == KEY_CTRL_I) mark = "*";
+                else if (key == 0x15) mark = "__";
+                else if (key == KEY_CTRL_H) mark = "==";
+                else if (key == KEY_INLINE_CODE) mark = "`";
+                else if (key == KEY_STRIKE) mark = "~~";
+                editorWrapSelection(mark);
+                ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
+            }
+            // Insert 模式没有选区时吃掉这些键(对齐 lvgl);vi normal/visual 下
+            // Ctrl+B/U 继续留给 vi 翻页。
+            if (wrapKey && (!g_settings.viMode() || g_editor.vi.mode == ViMode::Insert)) {
+                ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
+            }
+        }
+    }  // !vi cmdline
+
     // vi 模式: 必须在裸 Esc 退出与 IME 门之前分发。
     if (g_settings.viMode()) {
         bool viHandled = false;
@@ -4860,23 +5052,12 @@ AppState screen_editor_handle(int key, ScreenContext &ctx) {
         ctx.nextState = APP_HISTORY;
         return APP_HISTORY;
     }
-    if (key >= KEY_FILE_BASE && key <= KEY_FILE_BASE + 9) {  // Ctrl+0-9 直接切换文件
+    if (key >= KEY_FILE_BASE && key <= KEY_FILE_BASE + 9) {  // F1-F10 直接切换文件
         if (inQuickFileSession()) {
             quickEditSwitchTo(key - KEY_FILE_BASE);
             ui_clear(); drawEditor(); ui_commit();
             return APP_EDITOR;
         }
-    }
-
-    // ── Heading fold toggle (Ctrl+T) ─────────────────────────────────
-    if (key == 0x14) { // Ctrl+T — 折叠/展开当前标题下的正文
-        const auto &mi = getMdInfo(g_settings.markdownRender());
-        if (g_editor.cy >= 0 && g_editor.cy < (int)mi.size() && mi[g_editor.cy].headingLevel > 0) {
-            if (!g_editor.foldedHeadings.erase(g_editor.cy))
-                g_editor.foldedHeadings.insert(g_editor.cy);
-            g_editor.vrowsDirty = true;  // 纯视图态,不进撤销快照
-        }
-        ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
     }
 
     // ── Clipboard operations (Ctrl+C, Ctrl+X, Ctrl+V) ────────────────
@@ -5364,7 +5545,7 @@ bool app_editor_vi_ime_blocked() {
     return g_editor.vi.mode != ViMode::Insert;
 }
 
-// 命令行激活时, 物理按键浮层与全局 Ctrl+I 不应抢键。
+// 命令行激活时, 物理按键浮层与全局 Alt+I 不应抢键。
 bool app_editor_vi_cmdline_active() {
     return g_settings.viMode() && g_editor.vi.cmdlineActive;
 }

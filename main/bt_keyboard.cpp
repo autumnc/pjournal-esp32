@@ -65,6 +65,14 @@ struct BtSdLock {
 #define KEY_WIN_V      0xA5  // 与 pjournal_app.h 保持一致
 #define KEY_MD_TOGGLE  0xA6  // Ctrl+M → Markdown 实时渲染开关
 #define KEY_TOC        0xA7  // Alt+O → 大纲目录(TOC)
+#define KEY_UNORDERED_LIST 0x9A  // Ctrl+-:下一行插入无序列表
+#define KEY_ORDERED_LIST   0x9B  // Ctrl+0:插入有序列表
+#define KEY_CTRL_H         0xAA  // Ctrl+H:选区高亮
+#define KEY_ALT_I          0xAF  // Alt/GUI+I:打开灵感面板
+#define KEY_INLINE_CODE    0xB6  // Ctrl+@:选中文字代码化
+#define KEY_STRIKE         0xB7  // Ctrl+^:选中文字加删除线
+#define KEY_ALT_Z          0xB8  // Alt/GUI+Z:折叠/展开当前标题
+#define KEY_HEADING_BASE   0xBA  // Ctrl+1..6:当前行设为 1..6 级标题
 // 字母选字触发键里修饰键的"单击"事件。必须与 pjournal_app.h 的同名宏一致。
 #define KEY_MOD_TAP_LCTRL 0xB0
 #define KEY_MOD_TAP_LGUI  0xB1
@@ -72,7 +80,7 @@ struct BtSdLock {
 #define KEY_MOD_TAP_RALT  0xB3
 #define KEY_MOD_TAP_RGUI  0xB4
 #define KEY_MOD_TAP_RCTRL 0xB5
-// Ctrl+0-9 → 快捷编辑文件切换 (0x90-0x99)
+// F1-F10 → 快捷编辑文件切换 (0x90-0x99): F1→1.txt … F9→9.txt, F10→0.txt
 #define KEY_FILE_BASE 0x90
 
 // HID Usage ID → ASCII
@@ -409,6 +417,25 @@ static void hidh_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
                     xQueueSendToBack(s_queue, &toc, 0);
                     continue;
                 }
+                if (menuMod && kc == 12) {
+                    // Alt/Win+I → 灵感面板
+                    uint8_t ai = KEY_ALT_I;
+                    xQueueSendToBack(s_queue, &ai, 0);
+                    continue;
+                }
+                if (menuMod && kc == 29) {
+                    // Alt/Win+Z → 折叠/展开当前标题
+                    uint8_t az = KEY_ALT_Z;
+                    xQueueSendToBack(s_queue, &az, 0);
+                    continue;
+                }
+                if (!ctrl && !menuMod && kc >= 58 && kc <= 67) {
+                    // F1-F10 → 快捷编辑文件切换 (F1→1.txt … F9→9.txt, F10→0.txt)
+                    int slot = (kc == 67) ? 0 : (kc - 57);
+                    uint8_t fk = KEY_FILE_BASE + slot;
+                    xQueueSendToBack(s_queue, &fk, 0);
+                    continue;
+                }
                 if (ctrl && shift && kc == 9) {
                     // Ctrl+Shift+F → simplified/traditional toggle (before generic Ctrl+letter)
                     uint8_t tt = KEY_TRAD_TOGGLE;
@@ -416,9 +443,33 @@ static void hidh_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
                     continue;
                 }
                 if (ctrl && kc == 12) {
-                    // Ctrl+I → inspiration panel (must check before generic Ctrl+letter)
+                    // Ctrl+I → 选区斜体 (must check before generic Ctrl+letter)
                     uint8_t ci = KEY_CTRL_I;
                     xQueueSendToBack(s_queue, &ci, 0);
+                    continue;
+                }
+                if (ctrl && kc == 11) {
+                    // Ctrl+H → 选区高亮。Ctrl+H 的 ASCII 是 0x08(Backspace), 发专用键码。
+                    uint8_t ch = KEY_CTRL_H;
+                    xQueueSendToBack(s_queue, &ch, 0);
+                    continue;
+                }
+                if (ctrl && ((shift && kc == 31) || kc == 47)) {
+                    // Ctrl+@ (Ctrl+Shift+2 或 Ctrl+[) → 选区代码
+                    uint8_t code = KEY_INLINE_CODE;
+                    xQueueSendToBack(s_queue, &code, 0);
+                    continue;
+                }
+                if (ctrl && ((shift && kc == 35) || kc == 46)) {
+                    // Ctrl+^ (Ctrl+Shift+6 或 Ctrl+=) → 选区删除线
+                    uint8_t st = KEY_STRIKE;
+                    xQueueSendToBack(s_queue, &st, 0);
+                    continue;
+                }
+                if (ctrl && kc == 45) {
+                    // Ctrl+- → 下一行插入无序列表
+                    uint8_t ul = KEY_UNORDERED_LIST;
+                    xQueueSendToBack(s_queue, &ul, 0);
                     continue;
                 }
                 if (ctrl && kc == 16) {
@@ -471,10 +522,15 @@ static void hidh_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
                     continue;
                 }
                 if (ctrl && kc >= 30 && kc <= 39) {
-                    // Ctrl+0-9 → 快捷编辑文件切换. HID usage: '1'=30 ... '9'=38, '0'=39
-                    int fileIdx = (kc == 39) ? 0 : (kc - 29);
-                    uint8_t fk = KEY_FILE_BASE + fileIdx;
-                    xQueueSendToBack(s_queue, &fk, 0);
+                    // Ctrl+1..6 → 标题级别, Ctrl+0 → 有序列表 (HID: '1'=30 … '9'=38, '0'=39)
+                    if (kc == 39) {
+                        uint8_t ol = KEY_ORDERED_LIST;
+                        xQueueSendToBack(s_queue, &ol, 0);
+                    } else if (kc >= 30 && kc <= 35) {
+                        uint8_t hk = KEY_HEADING_BASE + (kc - 30);
+                        xQueueSendToBack(s_queue, &hk, 0);
+                    }
+                    // Ctrl+7/8/9 无绑定, 吞掉不输出数字
                     continue;
                 }
 
@@ -1115,14 +1171,22 @@ void BtKeyboard::checkKeyRepeat() {
             if (now >= s_last_repeat_time[i] + interval_us) {
                 // Ctrl modifier handling for repeat
                 bool ctrl = (s_last_mod & 0x11) != 0;
+                bool shift = (s_last_mod & 0x22) != 0;
                 bool menuMod = (s_last_mod & 0xCC) != 0;
                 if (menuMod && kc == 25) {
                     // Win+V / Alt+V → 按住不重复, 也不回退成 'v'
-                } else if (ctrl && (s_last_mod & 0x22) && kc == 9) {
+                } else if (menuMod && kc == 12) {
+                    // Alt+Win+I → 灵感面板; 不自动重复
+                } else if (menuMod && kc == 29) {
+                    // Alt+Win+Z → 折叠; 不自动重复
+                } else if (!ctrl && !menuMod && kc >= 58 && kc <= 67) {
+                    // F1-F10 → 文件切换; 不自动重复
+                } else if (ctrl && shift && kc == 9) {
                     // Ctrl+Shift+F → trad toggle; consume repeat
-                } else if (ctrl && kc == 12) {
-                    uint8_t ci = KEY_CTRL_I;
-                    xQueueSendToBack(s_queue, &ci, 0);
+                } else if (ctrl && (kc == 12 || kc == 11)) {
+                    // Ctrl+I 斜体 / Ctrl+H 高亮; 不自动重复
+                } else if (ctrl && ((shift && (kc == 31 || kc == 35)) || kc == 46 || kc == 47 || kc == 45)) {
+                    // Ctrl+@/Ctrl+^/Ctrl+- 格式键; 不自动重复
                 } else if ((s_last_mod & 0x44) && kc == 18) {
                     // Alt+O → 大纲目录; 按住不自动重复,避免反复开关目录
                 } else if (ctrl && kc == 16) {
@@ -1133,13 +1197,13 @@ void BtKeyboard::checkKeyRepeat() {
                 } else if (ctrl && kc == 40) {
                     uint8_t ce = KEY_CTRL_ENTER;
                     xQueueSendToBack(s_queue, &ce, 0);
-                } else if (ctrl && (s_last_mod & 0x22) && kc == 56) {
+                } else if (ctrl && shift && kc == 56) {
                     // Ctrl+? → 帮助; 按住不自动重复,避免误开关
-                } else if (ctrl && (s_last_mod & 0x22) && kc == 29) {
+                } else if (ctrl && shift && kc == 29) {
                     // Ctrl+Shift+Z → redo; no key repeat
                 } else if (ctrl && kc == 56) {
                     // Ctrl+/ → 搜索对话框; 按住不自动重复,避免误开/误关
-                } else if ((s_last_mod & 0x22) && kc == 44) {
+                } else if (shift && kc == 44) {
                     // Shift+Space → fullwidth toggle (repeat)
                     uint8_t fwt = KEY_FULLWIDTH_TOGGLE;
                     xQueueSendToBack(s_queue, &fwt, 0);
@@ -1147,10 +1211,7 @@ void BtKeyboard::checkKeyRepeat() {
                     uint8_t cc = kc - 3;
                     xQueueSendToBack(s_queue, &cc, 0);
                 } else if (ctrl && kc >= 30 && kc <= 39) {
-                    // Ctrl+0-9 repeat → 文件切换码(编辑器对同文件 no-op)
-                    int fileIdx = (kc == 39) ? 0 : (kc - 29);
-                    uint8_t fk = KEY_FILE_BASE + fileIdx;
-                    xQueueSendToBack(s_queue, &fk, 0);
+                    // Ctrl+1..6 / Ctrl+0 已是标题/列表; 不自动重复
                 } else {
                     uint8_t ascii = hid_to_ascii(kc, s_last_mod);
                     if (ascii) xQueueSendToBack(s_queue, &ascii, 0);

@@ -281,7 +281,7 @@ static const char *HELP_LINES[] = {
     "",
     "── 通用 ──",
     "?     帮助",
-    "Ctrl+I 打开灵感面板",
+    "Alt+I 打开灵感面板",
 };
 static const int HELP_LINE_COUNT = sizeof(HELP_LINES) / sizeof(HELP_LINES[0]);
 

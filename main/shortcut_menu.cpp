@@ -42,6 +42,7 @@ static uint8_t *s_base = nullptr;   // PSRAM 整帧底板
 static size_t s_baseSize = 0;
 
 static const int kMenuW = 340;
+static const char *s_title = "快捷菜单";
 
 static void addItem(ShortcutMenuAction action, const char *label, const char *shortcut) {
     if (s_count >= (int)(sizeof(s_items) / sizeof(s_items[0]))) return;
@@ -54,9 +55,26 @@ static void addItem(ShortcutMenuAction action, const char *label, const char *sh
 // 按当前模式构建可见项（打开时快照，菜单期间不再变化）。
 static void buildItems() {
     s_count = 0;
+    // 有选区时左 Win 弹出编辑菜单(对齐 pjournal-lvgl)，否则是快捷功能菜单。
+    if (app_editor_has_selection()) {
+        s_title = "编辑菜单";
+        addItem(ShortcutMenuAction::Bold, "粗体", "Ctrl+B");
+        addItem(ShortcutMenuAction::Italic, "斜体", "Ctrl+I");
+        addItem(ShortcutMenuAction::Underline, "下划线", "Ctrl+U");
+        addItem(ShortcutMenuAction::Highlight, "高亮", "Ctrl+H");
+        addItem(ShortcutMenuAction::Code, "代码", "Ctrl+@");
+        addItem(ShortcutMenuAction::Strike, "删除线", "Ctrl+^");
+        addItem(ShortcutMenuAction::Link, "链接", "Ctrl+L");
+        addItem(ShortcutMenuAction::Cut, "剪切", "Ctrl+X");
+        addItem(ShortcutMenuAction::Copy, "复制", "Ctrl+C");
+        addItem(ShortcutMenuAction::Paste, "粘贴", "Ctrl+V");
+        addItem(ShortcutMenuAction::SelectAll, "全选", "Ctrl+A");
+        return;
+    }
+    s_title = "快捷菜单";
     addItem(ShortcutMenuAction::Save, "保存", "Ctrl+S");
     addItem(ShortcutMenuAction::Clipboard, "剪贴板", "Alt+V");
-    addItem(ShortcutMenuAction::Inspiration, "灵感", "Ctrl+I");
+    addItem(ShortcutMenuAction::Inspiration, "灵感", "Alt+I");
     addItem(ShortcutMenuAction::Flomo, "发送到 Flomo", "Ctrl+F");
     addItem(ShortcutMenuAction::Search, "查找/替换", "Ctrl+/");
     addItem(ShortcutMenuAction::Outline, "大纲目录", "Alt+O");
@@ -143,7 +161,7 @@ static void drawMenu() {
     u8g2_SetDrawColor(g_u8g2, 0);
     u8g2_DrawFrame(g_u8g2, boxX, boxY, boxW, boxH);
 
-    g_font.drawText(innerX, boxY + pad + asc + 2, "快捷菜单");
+    g_font.drawText(innerX, boxY + pad + asc + 2, s_title);
     u8g2_DrawHLine(g_u8g2, innerX, boxY + pad + titleRowH - 2, innerW);
 
     const int listY = boxY + pad + titleRowH;

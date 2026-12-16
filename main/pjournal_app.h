@@ -69,6 +69,14 @@ struct ScreenContext {
 #define KEY_WIN_V      0xA5
 #define KEY_MD_TOGGLE  0xA6  // Ctrl+M → Markdown 实时渲染开关
 #define KEY_TOC        0xA7  // Alt+O → 大纲目录(TOC)
+#define KEY_UNORDERED_LIST 0x9A  // Ctrl+-:下一行插入无序列表
+#define KEY_ORDERED_LIST   0x9B  // Ctrl+0:插入有序列表
+#define KEY_CTRL_H         0xAA  // Ctrl+H:选区高亮
+#define KEY_ALT_I          0xAF  // Alt/GUI+I:打开灵感面板
+#define KEY_INLINE_CODE    0xB6  // Ctrl+@:选中文字代码化
+#define KEY_STRIKE         0xB7  // Ctrl+^:选中文字加删除线
+#define KEY_ALT_Z          0xB8  // Alt/GUI+Z:折叠/展开当前标题
+#define KEY_HEADING_BASE   0xBA  // Ctrl+1..6:当前行设为 1..6 级标题
 // 字母选字触发键里修饰键的"单击"事件(左/右 Ctrl/Win/Alt)。Tab 走 0x09。
 // 必须与 bt_keyboard.cpp 的同名宏一致。
 #define KEY_MOD_TAP_LCTRL 0xB0
@@ -77,7 +85,7 @@ struct ScreenContext {
 #define KEY_MOD_TAP_RALT  0xB3
 #define KEY_MOD_TAP_RGUI  0xB4
 #define KEY_MOD_TAP_RCTRL 0xB5
-// Ctrl+0-9 → 快捷编辑文件切换 (0x90-0x99)
+// F1-F10 → 快捷编辑文件切换 (0x90-0x99): F1→1.txt … F9→9.txt, F10→0.txt
 #define KEY_FILE_BASE 0x90
 
 // Screen entry points (screens that remain in pjournal_app.cpp)

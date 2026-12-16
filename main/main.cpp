@@ -636,7 +636,7 @@ extern "C" void app_main() {
                 break;
             case ShortcutMenuAction::Save:            key = 0x13; break;
             case ShortcutMenuAction::Clipboard:       key = KEY_WIN_V; break;
-            case ShortcutMenuAction::Inspiration:     key = KEY_CTRL_I; break;
+            case ShortcutMenuAction::Inspiration:     key = KEY_ALT_I; break;
             case ShortcutMenuAction::Flomo:           key = 0x06; break;
             case ShortcutMenuAction::Search:          key = KEY_SEARCH; break;
             case ShortcutMenuAction::Outline:         key = KEY_TOC; break;
@@ -648,6 +648,18 @@ extern "C" void app_main() {
             case ShortcutMenuAction::FileManager:     key = 0x05; break;
             case ShortcutMenuAction::Help:            key = KEY_HELP; break;
             case ShortcutMenuAction::Exit:            key = 0x11; break;
+            // 编辑菜单动作: 注入对应快捷键，复用编辑器原有处理
+            case ShortcutMenuAction::Bold:            key = 0x02; break;
+            case ShortcutMenuAction::Italic:          key = KEY_CTRL_I; break;
+            case ShortcutMenuAction::Underline:       key = 0x15; break;
+            case ShortcutMenuAction::Highlight:       key = KEY_CTRL_H; break;
+            case ShortcutMenuAction::Code:            key = KEY_INLINE_CODE; break;
+            case ShortcutMenuAction::Strike:          key = KEY_STRIKE; break;
+            case ShortcutMenuAction::Link:            key = 0x0C; break;
+            case ShortcutMenuAction::Cut:             key = 0x18; break;
+            case ShortcutMenuAction::Copy:            key = 0x03; break;
+            case ShortcutMenuAction::Paste:           key = 0x16; break;
+            case ShortcutMenuAction::SelectAll:       key = 0x01; break;
             default:                                  key = 0; break;
             }
         }
@@ -990,8 +1002,8 @@ extern "C" void app_main() {
             }
         }
 
-        // Global Ctrl+I → inspiration panel (works from any screen including editor)
-        if (key == KEY_CTRL_I && currentState != APP_INSPIRATION &&
+        // Global Alt+I → inspiration panel (works from any screen including editor)
+        if (key == KEY_ALT_I && currentState != APP_INSPIRATION &&
             currentState != APP_USB_MSC && !app_editor_search_active() && !app_editor_help_active() && !app_editor_toc_active() &&
             !app_editor_vi_cmdline_active()) {
             inspReturnTo = currentState;
@@ -1321,10 +1333,8 @@ extern "C" void app_main() {
         if (currentState != prevState && currentState == APP_EDITOR) screen_editor_reset_drawn();
 
         if (!ctx.statusMessage.empty()) {
-            ui_clear();
-            ui_show_message_centered(ctx.statusMessage.c_str());
+            ui_show_floating_message(ctx.statusMessage.c_str());
             ctx.statusMessage.clear();
-            vTaskDelay(pdMS_TO_TICKS(1500));
             // 编辑器空闲 tick 会跳过重绘,消息遮罩需在此手动刷掉
             if (currentState == APP_EDITOR) screen_editor_idle(ctx, true);
         }

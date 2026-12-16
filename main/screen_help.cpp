@@ -68,7 +68,7 @@ static const HelpChapter CHAPTERS[] = {
      "长按 BOOT 进入休眠，\n"
      "任意物理键唤醒并恢复画面；\n"
      "长按 USER 进入蓝牙管理。\n"
-     "Ctrl+I 可随时打开灵感面板。"},
+     "Alt+I 可随时打开灵感面板。"},
 
     {"日记写作",
      "f 自由写作：新建空白日记。\n"
@@ -110,9 +110,19 @@ static const HelpChapter CHAPTERS[] = {
      "Alt+O      大纲目录(TOC)跳转\n"
      "Ctrl+O     AI 润色选中文本\n"
      "Ctrl+M     开关 Markdown 实时渲染\n"
-     "Ctrl+T     折叠/展开当前标题\n"
+     "Alt+Z      折叠/展开当前标题\n"
      "Ctrl+/     查找/替换\n"
      "Ctrl+?     编辑器快捷键帮助\n"
+     "\n"
+     "Markdown 语法快捷键：\n"
+     "Ctrl+1-6   设为 1-6 级标题\n"
+     "Ctrl+T     下一行插入任务列表\n"
+     "Ctrl+-     插入无序列表\n"
+     "Ctrl+0     插入有序列表\n"
+     "Ctrl+L     选区文字转链接\n"
+     "Ctrl+B/I/U 选区加粗/斜体/下划线\n"
+     "Ctrl+H/@/^ 选区高亮/代码/删除线\n"
+     "有选区时左 Win 弹出编辑菜单\n"
      "\n"
      "Ctrl+C/X/V 复制/剪切/粘贴\n"
      "Ctrl+A     全选\n"
@@ -163,7 +173,7 @@ static const HelpChapter CHAPTERS[] = {
      "`代码`        ~~删除~~\n"
      "==高亮==\n"
      "\n"
-     "光标停在标题行，按 Ctrl+T 可\n"
+     "光标停在标题行，按 Alt+Z 可\n"
      "折叠该标题下的内容，再按展开。\n"
      "\n"
      "设置里可以调整：\n"
@@ -242,7 +252,7 @@ static const HelpChapter CHAPTERS[] = {
      "h/l      提高/降低层级"},
 
     {"灵感面板",
-     "Ctrl+I 在任意界面打开灵感面板，\n"
+     "Alt+I 在任意界面打开灵感面板，\n"
      "随手记下一闪而过的想法。\n"
      "\n"
      "a        添加灵感\n"
@@ -390,7 +400,7 @@ static const HelpChapter CHAPTERS[] = {
      "\n"
      "快捷编辑：\n"
      "SD 卡根目录的 0.txt-9.txt，\n"
-     "Ctrl+0-9 切换文件。"},
+     "F1-F10 切换文件（F1→1.txt … F10→0.txt）。"},
 
     {"常见问题",
      "同步提示写盘失败/内存不足：\n"

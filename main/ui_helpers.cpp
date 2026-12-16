@@ -752,6 +752,38 @@ void ui_show_message_centered(const char *msg) {
     ui_commit();
 }
 
+void ui_show_floating_message(const char *msg, int duration_ms) {
+    if (!g_u8g2 || !msg || !*msg) return;
+    uint8_t *buf = u8g2_GetBufferPtr(g_u8g2);
+    size_t size = u8g2_GetBufferSize(g_u8g2);
+    // 没有可用的已提交画面时退回整屏提示, 避免浮层盖在未知缓冲上且无法还原。
+    if (!s_frame_snapshot || size == 0) {
+        ui_show_message_centered(msg);
+        if (duration_ms > 0) vTaskDelay(pdMS_TO_TICKS(duration_ms));
+        return;
+    }
+    // 底层用最近一次提交的画面, 不清屏; 画完只发送缓冲, 不更新快照。
+    memcpy(buf, s_frame_snapshot, size);
+    int tw = g_font.textWidth(msg);
+    int bw = tw + 32;
+    if (bw > SCREEN_W - 16) bw = SCREEN_W - 16;
+    int bh = g_font.lineHeight() + 22;
+    int bx = (SCREEN_W - bw) / 2;
+    int by = (SCREEN_H - bh) / 2 - 10;
+    if (by < 0) by = 0;
+    u8g2_SetDrawColor(g_u8g2, 1);
+    u8g2_DrawBox(g_u8g2, bx, by, bw, bh);
+    u8g2_SetDrawColor(g_u8g2, 0);
+    u8g2_DrawFrame(g_u8g2, bx, by, bw, bh);
+    g_font.drawText(bx + 16, by + 11 + g_font.ascent(), msg, false);
+    u8g2_SetDrawColor(g_u8g2, 1);
+    ui_send_frame();
+    if (duration_ms > 0) vTaskDelay(pdMS_TO_TICKS(duration_ms));
+    memcpy(buf, s_frame_snapshot, size);
+    ui_send_frame();
+    s_last_send_us = esp_timer_get_time();
+}
+
 // ── WiFi helper functions ────────────────────────────────────────────────
 bool ensure_wifi_connected() {
     if (g_wifi.isConnected()) return true;

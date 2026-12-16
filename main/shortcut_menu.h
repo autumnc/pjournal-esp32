@@ -23,6 +23,18 @@ enum class ShortcutMenuAction {
     Voice,
     Help,
     Exit,
+    // 有选区时的「编辑菜单」动作
+    Bold,
+    Italic,
+    Underline,
+    Highlight,
+    Code,
+    Strike,
+    Link,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
 };
 
 bool shortcut_menu_active();
