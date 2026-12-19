@@ -55,6 +55,7 @@ struct BtSdLock {
 #define KEY_FULLWIDTH_TOGGLE 0x8B
 #define KEY_TRAD_TOGGLE 0x8C
 #define KEY_LSHIFT_TAP 0x8D
+#define KEY_RSHIFT_TAP 0xA8  // 与 pjournal_app.h 的同名宏一致
 #define KEY_HOME       0x8E
 #define KEY_END        0x8F
 #define KEY_PAGE_UP    0xA0
@@ -130,6 +131,7 @@ static bool s_connecting = false;  // 新增：标记正在连接中
 static int64_t s_connect_started_us = 0;  // 本次连接尝试的起始时刻(仅在 s_connecting 为真时有意义)
 static bool s_deiniting = false;   // deinit 进行中:阻止重连逻辑再发起新连接尝试
 static bool s_shift_tap_armed = false;  // 左Shift 单击检测武装标记
+static bool s_rshift_armed = false;     // 右Shift 单击检测武装标记
 // 字母选字触发键(设置里可配置)的单击检测: 六种修饰键各一个武装标记。
 // HID modifier 位: LCtrl=0x01 LAlt=0x04 LGUI=0x08 RCtrl=0x10 RAlt=0x40 RGUI=0x80。
 struct ModTapArm { uint8_t bit; uint8_t code; };
@@ -339,6 +341,7 @@ static void hidh_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
         memset(s_key_press_time, 0, MAX_KEYS * sizeof(int64_t));
         memset(s_last_repeat_time, 0, MAX_KEYS * sizeof(int64_t));
         s_shift_tap_armed = false;
+        s_rshift_armed = false;
         memset(s_mod_tap_armed, 0, sizeof(s_mod_tap_armed));
         if (s_self) s_self->setConnected(false);
         ESP_LOGI(TAG, "Keyboard disconnected (rsn=0x%x)", param->close.reason);
@@ -353,6 +356,9 @@ static void hidh_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
         bool lshiftNow = (mod & 0x02) != 0;
         bool lshiftWas = (s_last_mod & 0x02) != 0;
         if (lshiftNow && !lshiftWas) s_shift_tap_armed = true;
+        bool rshiftNow = (mod & 0x20) != 0;
+        bool rshiftWas = (s_last_mod & 0x20) != 0;
+        if (rshiftNow && !rshiftWas) s_rshift_armed = true;
         // 修饰键按下就开始武装; 期间按了别的键(见下面的 clear)或与其它键组合就解除。
         for (int i = 0; i < NUM_MOD_TAP; i++) {
             bool now = (mod & s_mod_tap_arms[i].bit) != 0;
@@ -387,6 +393,7 @@ static void hidh_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
             // If new key press, record time and send event
             if (!old) {
                 s_shift_tap_armed = false;  // 与Shift组合使用的按键按下, 取消单击
+                s_rshift_armed = false;     // 右Shift 同理
                 // 与修饰键组合使用的按键按下 → 取消这些修饰键的单击
                 memset(s_mod_tap_armed, 0, sizeof(s_mod_tap_armed));
                 // Find empty slot for this new key
@@ -554,6 +561,13 @@ static void hidh_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
                 xQueueSendToBack(s_queue, &ev, 0);
             }
             s_shift_tap_armed = false;
+        }
+        if (!rshiftNow && rshiftWas) {
+            if (s_rshift_armed) {
+                uint8_t ev = KEY_RSHIFT_TAP;
+                xQueueSendToBack(s_queue, &ev, 0);
+            }
+            s_rshift_armed = false;
         }
         // 修饰键抬手: 这一次按下期间没按别的键才发单击事件。
         for (int i = 0; i < NUM_MOD_TAP; i++) {

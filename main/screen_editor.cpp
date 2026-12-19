@@ -5501,6 +5501,11 @@ bool app_editor_shortcut_menu_allowed() {
         g_ime.active() && g_ime.letterSelTapAvailable()) {
         return false;
     }
+    // 右/左 Win 配置为功能键上屏键且有候选时, 同样优先给输入法上屏。
+    if (g_editor.imeActive && g_ime.active() &&
+        g_ime.funcCommitWillConsume(KEY_MOD_TAP_LGUI)) {
+        return false;
+    }
     return true;
 }
 

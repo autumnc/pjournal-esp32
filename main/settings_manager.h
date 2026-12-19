@@ -54,6 +54,9 @@ public:
     bool imeDocContext();  // 正文已出现的词在小范围加分
     bool imeCandidateHighlight();  // 候选页内左右键高亮选择
     std::string letterSelKey();  // 字母选字触发键: tab/lctrl/lwin/lalt/ralt/rwin/rctrl/off
+    bool imeFuncCommit();  // 功能键上屏: 候选前编号换成功能键符号, 按对应功能键上屏
+    // 1..5 号候选项对应的功能键 key: lctrl/rctrl/lalt/ralt/lwin/rwin/space/tab/lshift/rshift
+    std::string imeFuncCommitKey(int slot);
     bool imeDebug();  // hidden: log IME candidate scoring details
     std::string editorOrientation();  // "horizontal"(横排) 或 "vertical"(竖排)
     std::string verticalReferenceLineStyle();  // "solid"(实线) / "dash"(虚线) / "dot"(点状虚线)

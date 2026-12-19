@@ -540,11 +540,15 @@ void drawIMEUI(int baseY, bool anchorBottom) {
     int x = 4;
     // 字母选字待选(候选模式下按了设置里的触发键): 序号画成 q. w. e. …，
     // 画什么就得按什么。只认前 9 条，第 10 条起字母表已用完，照旧画数字。
-    const char *selKeys = g_ime.letterSelectArmed() ? IME::letterSelKeys() : nullptr;
+    // 功能键上屏开启时, 序号画成对应功能键的符号(如 L^.), 画什么就按什么。
+    const bool funcCommit = g_ime.funcCommitEnabled();
+    const char *selKeys = (!funcCommit && g_ime.letterSelectArmed())
+                              ? IME::letterSelKeys() : nullptr;
     for (int i = 0; i < (int)cands.size(); i++) {
         char idx[16];
         const int slot = i % pageSize;
-        if (selKeys && slot < 9) snprintf(idx, sizeof(idx), "%c.", selKeys[slot]);
+        if (funcCommit) snprintf(idx, sizeof(idx), "%s.", g_ime.funcCommitSymbol(slot).c_str());
+        else if (selKeys && slot < 9) snprintf(idx, sizeof(idx), "%c.", selKeys[slot]);
         else snprintf(idx, sizeof(idx), "%d.", slot + 1);
         std::string prefix = std::string(" ") + idx;
         std::string part = prefix + cands[i];

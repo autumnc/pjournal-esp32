@@ -185,6 +185,12 @@ bool SettingsManager::imeSentence() { return getString("ime_sentence", "1") == "
 bool SettingsManager::imeDocContext() { return getString("ime_doc_context", "1") == "1"; }
 bool SettingsManager::imeCandidateHighlight() { return getString("ime_candidate_highlight", "0") == "1"; }
 std::string SettingsManager::letterSelKey() { return getString("letter_sel_key", "off"); }
+bool SettingsManager::imeFuncCommit() { return getString("ime_func_commit", "0") == "1"; }
+std::string SettingsManager::imeFuncCommitKey(int slot) {
+    static const char *kDefaults[5] = { "space", "lalt", "lctrl", "tab", "lshift" };
+    if (slot < 0 || slot >= 5) return "space";
+    return getString("ime_func_key" + std::to_string(slot + 1), kDefaults[slot]);
+}
 bool SettingsManager::imeDebug() { return getString("ime_debug", "0") == "1"; }
 std::string SettingsManager::editorOrientation() { return getString("editor_orientation", "horizontal"); }
 std::string SettingsManager::verticalReferenceLineStyle() { return getString("vertical_ref_line_style", "solid"); }

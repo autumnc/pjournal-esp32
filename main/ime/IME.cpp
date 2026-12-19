@@ -5174,27 +5174,35 @@ void IME::buildPage() {
     if (!_fixedCandidatePaging && _widthFn && _displayWidth > 0) {
         // 按显示宽度分页: 与各界面候选行渲染一致, " 编号." 前缀 + 候选文本,
         // 一行放不下则把该候选归入下一页, 保证候选不被隐藏。
+        // 功能键上屏开启时, 前缀换成对应的功能键符号, 且每页最多 FUNC_COMMIT_SLOTS 项。
         int anchor = _pageAnchor;
         _pageStarts.clear();
         _pageStarts.push_back(0);
         int lineW = 0;
+        const bool funcCommit = funcCommitEnabled();
+        const int maxSlots = funcCommit ? FUNC_COMMIT_SLOTS : 9;
         int numWidths[10] = {};
+        std::string slotPrefixes[10];
+        for (int s = 0; s < maxSlots; s++) {
+            if (funcCommit) {
+                slotPrefixes[s] = " " + funcCommitSymbol(s) + ".";
+            } else {
+                char num[16];
+                snprintf(num, sizeof(num), " %d.", s + 1);
+                slotPrefixes[s] = num;
+            }
+            numWidths[s] = _widthFn(slotPrefixes[s].c_str());
+        }
         for (int i = 0; i < (int)_all.size(); i++) {
             int pageCount = i - (int)_pageStarts.back();
-            char num[16];
-            snprintf(num, sizeof(num), " %d.", pageCount + 1);
-            if (pageCount + 1 >= 1 && pageCount + 1 <= 9 && numWidths[pageCount + 1] == 0)
-                numWidths[pageCount + 1] = _widthFn(num);
             if (i >= (int)_candidateWidths.size()) _candidateWidths.resize(_all.size(), -1);
             if (_candidateWidths[i] < 0) _candidateWidths[i] = _widthFn(_all[i].c_str());
-            int partW = ((pageCount + 1 >= 1 && pageCount + 1 <= 9) ? numWidths[pageCount + 1] : _widthFn(num))
-                      + _candidateWidths[i];
-            if (lineW > 0 && (pageCount >= 9 || lineW + partW > _displayWidth)) {
+            const int prefixSlot = pageCount < maxSlots ? pageCount : maxSlots - 1;
+            int partW = numWidths[prefixSlot] + _candidateWidths[i];
+            if (lineW > 0 && (pageCount >= maxSlots || lineW + partW > _displayWidth)) {
                 _pageStarts.push_back(i);
                 lineW = 0;
-                snprintf(num, sizeof(num), " 1.");
-                if (numWidths[1] == 0) numWidths[1] = _widthFn(num);
-                partW = numWidths[1] + _candidateWidths[i];
+                partW = numWidths[0] + _candidateWidths[i];
             }
             lineW += partW;
             if (anchor < 0 && (int)_pageStarts.size() > _curPage + 1) break;
@@ -5220,16 +5228,17 @@ void IME::buildPage() {
         for (int i = _pageStart; i < end; i++) _page.push_back(_all[i]);
     } else {
         // 退化: 未注册宽度回调时按固定每页数量分页
+        const int ps = effectivePageSize();
         _pageStarts.clear();
-        for (int i = 0; i < (int)_all.size(); i += _pageSize) _pageStarts.push_back(i);
+        for (int i = 0; i < (int)_all.size(); i += ps) _pageStarts.push_back(i);
         if (_pageAnchor >= 0) {
-            _curPage = _pageAnchor / std::max(1, _pageSize);
+            _curPage = _pageAnchor / ps;
             _pageAnchor = -1;
         }
         if (_curPage < 0) _curPage = 0;
         if (_curPage >= (int)_pageStarts.size()) _curPage = (int)_pageStarts.size() - 1;
         _pageStart = _pageStarts[_curPage];
-        for (int i = _pageStart; i < (int)_all.size() && (int)_page.size() < _pageSize; i++)
+        for (int i = _pageStart; i < (int)_all.size() && (int)_page.size() < ps; i++)
             _page.push_back(_all[i]);
     }
     int64_t pageUs = IME_PERF_NOW() - pageStartUs;
@@ -5469,6 +5478,86 @@ bool IME::handleFullwidthChar(int key, std::string &out) {
 // 两处各写一遍，改字母集时迟早对不上。
 const char *IME::letterSelKeys() { return "qwertyuio"; }
 
+// ── 功能键上屏: 可选功能键表(设置页循环顺序与候选条符号共用) ─────────────
+struct FuncKeyOption { const char *key; const char *label; const char *symbol; };
+static const FuncKeyOption kFuncKeyOptions[] = {
+    {"lctrl",  "左Ctrl",  "L^"},
+    {"rctrl",  "右Ctrl",  "R^"},
+    {"lalt",   "左Alt",   "L⌥"},
+    {"ralt",   "右Alt",   "R⌥"},
+    {"lwin",   "左Win",   "L⊞"},
+    {"rwin",   "右Win",   "R⊞"},
+    {"space",  "空格",    "␣"},
+    {"tab",    "Tab",     "⭾"},
+    {"lshift", "左Shift", "L⇧"},
+    {"rshift", "右Shift", "R⇧"},
+};
+static const int kFuncKeyOptionCount = (int)(sizeof(kFuncKeyOptions) / sizeof(kFuncKeyOptions[0]));
+
+int IME::funcKeyOptionCount() { return kFuncKeyOptionCount; }
+const char *IME::funcKeyOptionKey(int idx) {
+    if (idx < 0 || idx >= kFuncKeyOptionCount) idx = 0;
+    return kFuncKeyOptions[idx].key;
+}
+const char *IME::funcKeyOptionLabel(int idx) {
+    if (idx < 0 || idx >= kFuncKeyOptionCount) idx = 0;
+    return kFuncKeyOptions[idx].label;
+}
+const char *IME::funcKeyOptionSymbol(int idx) {
+    if (idx < 0 || idx >= kFuncKeyOptionCount) idx = 0;
+    return kFuncKeyOptions[idx].symbol;
+}
+int IME::funcKeyOptionIndex(const char *key) {
+    if (!key || !*key) return 0;
+    for (int i = 0; i < kFuncKeyOptionCount; i++)
+        if (strcmp(key, kFuncKeyOptions[i].key) == 0) return i;
+    return 0;
+}
+
+static bool funcKeyEventMatches(const char *opt, int key) {
+    if (!opt) return false;
+    if (strcmp(opt, "space") == 0) return key == ' ';
+    if (strcmp(opt, "tab") == 0) return key == '\t';
+    if (strcmp(opt, "lctrl") == 0) return key == KEY_MOD_TAP_LCTRL;
+    if (strcmp(opt, "rctrl") == 0) return key == KEY_MOD_TAP_RCTRL;
+    if (strcmp(opt, "lalt") == 0) return key == KEY_MOD_TAP_LALT;
+    if (strcmp(opt, "ralt") == 0) return key == KEY_MOD_TAP_RALT;
+    if (strcmp(opt, "lwin") == 0) return key == KEY_MOD_TAP_LGUI;
+    if (strcmp(opt, "rwin") == 0) return key == KEY_MOD_TAP_RGUI;
+    if (strcmp(opt, "lshift") == 0) return key == KEY_LSHIFT_TAP;
+    if (strcmp(opt, "rshift") == 0) return key == KEY_RSHIFT_TAP;
+    return false;
+}
+
+// 只有这十种按键才可能是功能键上屏键; 先粗筛避免普通字母热路径读设置。
+static bool isFuncCommitEventKey(int key) {
+    return key == ' ' || key == '\t' || key == KEY_LSHIFT_TAP || key == KEY_RSHIFT_TAP ||
+           (key >= KEY_MOD_TAP_LCTRL && key <= KEY_MOD_TAP_RCTRL);
+}
+
+bool IME::funcCommitEnabled() const {
+    return g_settings.imeFuncCommit();
+}
+
+int IME::funcCommitSlotForKey(int key) const {
+    if (!isFuncCommitEventKey(key)) return -1;
+    for (int s = 0; s < FUNC_COMMIT_SLOTS; s++) {
+        std::string k = g_settings.imeFuncCommitKey(s);
+        if (funcKeyEventMatches(k.c_str(), key)) return s;
+    }
+    return -1;
+}
+
+std::string IME::funcCommitSymbol(int slot) const {
+    std::string k = g_settings.imeFuncCommitKey(slot);
+    return funcKeyOptionSymbol(funcKeyOptionIndex(k.c_str()));
+}
+
+bool IME::funcCommitWillConsume(int key) const {
+    if (!_active || _page.empty() || !funcCommitEnabled()) return false;
+    return funcCommitSlotForKey(key) >= 0;
+}
+
 // 这一次按键是不是设置里配的"字母选字按键"。只有 Tab 和六种修饰键单击两种可能，
 // 调用处先按键码粗筛，避免在按键热路径上每次查一遍设置。
 static bool isLetterSelArmKey(int key) {
@@ -5486,10 +5575,53 @@ static bool isLetterSelArmKey(int key) {
     }
 }
 
+// 联想候选项上屏(idx 为当前页内下标, 0 起)。数字键与功能键上屏共用。
+bool IME::commitPredictCandidate(int idx, std::string &out, bool afterSpace) {
+    if (idx < 0 || idx >= (int)_page.size()) return false;
+    int candIdx = _pageStart + idx;
+    std::string predKey = (candIdx >= 0 && candIdx < (int)_predictCandidateKeys.size() &&
+                           !_predictCandidateKeys[candIdx].empty())
+        ? _predictCandidateKeys[candIdx] : _predChar;
+    out = _page[idx];
+    int learnWeight = 4 + std::min(_curPage, 2);
+    _predicting = false;
+    bumpPredictFrequency(predKey, out, false, learnWeight);
+    rememberReplacementPreference(predKey, out);
+    rememberLastLearning(predKey, out);
+    rememberCommittedText(out);
+    beginPredict(predictKeyForCommittedText(out), afterSpace);
+    return true;
+}
+
+bool IME::handleFuncCommit(int slot, std::string &out) {
+    _letterSelArmed = false;
+    if (slot < 0 || slot >= FUNC_COMMIT_SLOTS) return true;
+    // 候选区存在但该槽位没有候选(例如只剩两个候选中按了 5 号功能键): 吃掉按键不上屏。
+    if (slot >= (int)_page.size()) return true;
+    if (_predicting) return commitPredictCandidate(slot, out, false);
+    commit(slot, out);
+    return true;
+}
+
+int IME::effectivePageSize() const {
+    int n = _pageSize;
+    if (funcCommitEnabled() && n > FUNC_COMMIT_SLOTS) n = FUNC_COMMIT_SLOTS;
+    if (n < 1) n = 1;
+    return n;
+}
+
 bool IME::handleKey(int key, std::string &out) {
     if (!_active) return false;
     // 这里原先每次按键都调 flushUserDictSaves(false) 顺手落盘。落盘已改由主循环的
     // 空闲 tick 触发(flushUserDictSavesIdle), 按键路径只标脏, 不再碰 SD。
+
+    // ── 功能键上屏 ────────────────────────────────────────────────────
+    // 有候选区且该键被配置为某个候选项的功能键时, 优先当作选字上屏; 没有候选
+    // 时放行给原有分支/界面, 保持它的快捷功能(如左Shift 切临时英文)。
+    if (isFuncCommitEventKey(key) && funcCommitEnabled() && !_page.empty()) {
+        const int slot = funcCommitSlotForKey(key);
+        if (slot >= 0) return handleFuncCommit(slot, out);
+    }
 
     // ── 字母选字（设置 → 字母选字按键；40% 配列没有独立数字键）──
     // 放在所有分支之前，因为它要改的正是"这一次按键被当成哪个键"：待选期间 q..o 就是
@@ -5684,37 +5816,11 @@ bool IME::handleKey(int key, std::string &out) {
             return true;
         }
         if (key >= '1' && key <= '9') {
-            int idx = key - '1';
-            if (idx < (int)_page.size()) {
-                int candIdx = _pageStart + idx;
-                std::string predKey = (candIdx >= 0 && candIdx < (int)_predictCandidateKeys.size() &&
-                                       !_predictCandidateKeys[candIdx].empty())
-                    ? _predictCandidateKeys[candIdx] : _predChar;
-                out = _page[idx];
-                int learnWeight = 4 + std::min(_curPage, 2);
-                _predicting = false;
-                bumpPredictFrequency(predKey, out, false, learnWeight);
-                rememberReplacementPreference(predKey, out);
-                rememberLastLearning(predKey, out);
-                rememberCommittedText(out);
-                beginPredict(predictKeyForCommittedText(out), false);
-            }
+            commitPredictCandidate(key - '1', out, false);
             return true;
         }
         if (key == ' ') {
-            if (_page.size() > 0) {
-                std::string predKey = (_pageStart >= 0 && _pageStart < (int)_predictCandidateKeys.size() &&
-                                       !_predictCandidateKeys[_pageStart].empty())
-                    ? _predictCandidateKeys[_pageStart] : _predChar;
-                out = _page[0];
-                int learnWeight = 4 + std::min(_curPage, 2);
-                _predicting = false;
-                bumpPredictFrequency(predKey, out, false, learnWeight);
-                rememberReplacementPreference(predKey, out);
-                rememberLastLearning(predKey, out);
-                rememberCommittedText(out);
-                beginPredict(predictKeyForCommittedText(out), true);
-            }
+            commitPredictCandidate(0, out, true);
             return true;
         }
         if (isAsciiPunctKey(key) && key != '-' && key != '=') {

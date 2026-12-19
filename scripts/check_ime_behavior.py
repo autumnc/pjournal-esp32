@@ -406,7 +406,7 @@ def main():
     require_source_contains("dynamic candidate width helper", UI_HELPERS_CPP.read_text(encoding="utf-8"), "imeCandidateLineWidth")
     require_source_contains("fullscreen ime lower anchor", ui_helpers_cpp, "2 * FONT_H + 8")
     require_source_contains("candidate middle truncation", ui_helpers_cpp, "fitTextWidthMiddle")
-    require_source_contains("dynamic candidate page cap", ime_cpp, "pageCount >= 9")
+    require_source_contains("dynamic candidate page cap", ime_cpp, "pageCount >= maxSlots")
     require_source_contains("dynamic display width", main_cpp, "imeCandidateLineWidth()")
     require_source_contains("ime ui status bar helper", ui_helpers_cpp, "drawIMEUIWithStatusBar")
     require_source_contains("ime ui fullscreen helper", ui_helpers_cpp, "drawIMEUIFullscreen")

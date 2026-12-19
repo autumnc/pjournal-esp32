@@ -96,6 +96,12 @@ static const SettingField SETTINGS_FIELDS[] = {
     {"ime_sentence", "整句候选", false, false, SG_IME},
     {"ime_doc_context", "正文词优先", false, false, SG_IME},
     {"_letter_sel_key", "字母选字按键", false, true, SG_IME},
+    {"ime_func_commit", "功能键上屏", false, false, SG_IME},
+    {"_ime_func_key1", "1号功能键", false, true, SG_IME},
+    {"_ime_func_key2", "2号功能键", false, true, SG_IME},
+    {"_ime_func_key3", "3号功能键", false, true, SG_IME},
+    {"_ime_func_key4", "4号功能键", false, true, SG_IME},
+    {"_ime_func_key5", "5号功能键", false, true, SG_IME},
     {"_dict_mgr", "词库管理", false, true, SG_IME},
     // 文件管理
     {"_file_mgr", "网络文件管理", false, true, SG_FILE},
@@ -159,6 +165,9 @@ static bool fieldHidden(int idx) {
         return !g_settings.typingClickEnabled();
     if (strcmp(k, "baidu_asr_api_key") == 0 || strcmp(k, "baidu_asr_secret_key") == 0)
         return g_settings.voiceAsrService() != "baidu";
+    // 1..5 号功能键仅在「功能键上屏」开启时显示
+    if (strncmp(k, "_ime_func_key", 13) == 0)
+        return !g_settings.imeFuncCommit();
     return false;
 }
 
@@ -320,7 +329,8 @@ static bool isToggleField(const char *key) {
            strcmp(key, "recovery_draft") == 0 || strcmp(key, "vertical_ref_line") == 0 ||
            strcmp(key, "click_enabled") == 0 || strcmp(key, "night_mode") == 0 ||
            strcmp(key, "ime_sentence") == 0 ||
-           strcmp(key, "ime_doc_context") == 0 || strcmp(key, "ime_candidate_highlight") == 0;
+           strcmp(key, "ime_doc_context") == 0 || strcmp(key, "ime_candidate_highlight") == 0 ||
+           strcmp(key, "ime_func_commit") == 0;
 }
 
 static bool toggleValue(const char *key) {
@@ -332,6 +342,7 @@ static bool toggleValue(const char *key) {
     if (strcmp(key, "ime_sentence") == 0) return v != "0";  // 默认开
     if (strcmp(key, "ime_doc_context") == 0) return v != "0";  // 默认开
     if (strcmp(key, "ime_candidate_highlight") == 0) return v == "1";  // 默认关
+    if (strcmp(key, "ime_func_commit") == 0) return v == "1";  // 默认关
     return v == "1";  // auto_save: 默认关
 }
 
@@ -1908,6 +1919,18 @@ AppState screen_settings_handle(int key, ScreenContext &ctx) {
                     letterSelNext(letterSelIndex(g_settings.letterSelKey().c_str())));
                 return APP_SETTINGS;
             }
+            if (strncmp(f.key, "_ime_func_key", 13) == 0) {
+                const char slotDigit = f.key[13];
+                if (slotDigit >= '1' && slotDigit <= '5') {
+                    const int slot = slotDigit - '1';
+                    const std::string cur = g_settings.imeFuncCommitKey(slot);
+                    const int idx = IME::funcKeyOptionIndex(cur.c_str());
+                    const int n = IME::funcKeyOptionCount();
+                    g_settings.setString("ime_func_key" + std::to_string(slot + 1),
+                        IME::funcKeyOptionKey((idx + 1) % n));
+                }
+                return APP_SETTINGS;
+            }
             if (strcmp(f.key, "_click_volume") == 0) {
                 static const int LV[] = {0, 20, 40, 60, 80, 100};
                 const int n = (int)(sizeof(LV) / sizeof(LV[0]));
@@ -2043,6 +2066,13 @@ static void drawSettingsBrowse(bool doCommit) {
             } else if (strcmp(f.key, "_letter_sel_key") == 0) {
                 snprintf(buf, sizeof(buf), "▶ %s: %s", f.label,
                          LETTER_SEL_OPTS[letterSelIndex(g_settings.letterSelKey().c_str())].label);
+            } else if (strncmp(f.key, "_ime_func_key", 13) == 0) {
+                const char slotDigit = f.key[13];
+                const int slot = (slotDigit >= '1' && slotDigit <= '5') ? slotDigit - '1' : -1;
+                const std::string cur = slot >= 0 ? g_settings.imeFuncCommitKey(slot) : "space";
+                const int idx = IME::funcKeyOptionIndex(cur.c_str());
+                snprintf(buf, sizeof(buf), "▶ %s: %s %s", f.label,
+                         IME::funcKeyOptionSymbol(idx), IME::funcKeyOptionLabel(idx));
             } else if (strcmp(f.key, "_click_chinese") == 0) {
                 snprintf(buf, sizeof(buf), "▶ %s: %s", f.label,
                          CLICK_CHINESE_OPTS[clickChineseIndex(g_settings.clickChineseMode().c_str())].label);

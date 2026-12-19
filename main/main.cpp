@@ -711,11 +711,14 @@ extern "C" void app_main() {
             screen_editor_reset_drawn();
             key = 0;
         }
-        // Left Shift tap → temp English mode toggle (only when IME active in editor)
+        // Left Shift tap → 有候选且左Shift 被配置为功能键时交给输入法选字上屏;
+        // 无候选时保持临时英文切换 (only when IME active in editor)
         if (key == KEY_LSHIFT_TAP && currentState == APP_EDITOR && app_ime_active() && !app_editor_search_active() && !app_editor_help_active() && !app_editor_toc_active()) {
-            app_toggle_english();
-            screen_editor_reset_drawn();
-            key = 0;
+            if (!IME::getInstance().funcCommitWillConsume(key)) {
+                app_toggle_english();
+                screen_editor_reset_drawn();
+                key = 0;
+            }
         }
         // Ctrl+D → IME user word deletion mode (only when IME active in editor)
         if (key == 0x04 && currentState == APP_EDITOR && app_ime_active() &&

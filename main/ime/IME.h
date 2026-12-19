@@ -101,6 +101,23 @@ public:
     // 数字 1..9 对应的字母，翻译表和屏幕提示共用这一份。
     static const char *letterSelKeys();
 
+    // ── 功能键上屏 ────────────────────────────────────────────────────
+    // 设置开启后，1..6 号候选项前显示对应的功能键符号，单击该功能键直接上屏。
+    // 无候选时按键保持原有快捷功能(如左Shift 仍切换临时英文)。
+    static const int FUNC_COMMIT_SLOTS = 5;
+    static int funcKeyOptionCount();
+    static const char *funcKeyOptionKey(int idx);
+    static const char *funcKeyOptionLabel(int idx);
+    static const char *funcKeyOptionSymbol(int idx);
+    static int funcKeyOptionIndex(const char *key);
+    bool funcCommitEnabled() const;
+    // 当前按键码映射到哪个候选项槽位(0..4)，未映射返回 -1。
+    int funcCommitSlotForKey(int key) const;
+    // 槽位当前配置的显示符号(如 "L^"、"L⌥")。
+    std::string funcCommitSymbol(int slot) const;
+    // 这一次按键是否会被当作功能键上屏消费(有候选且已映射)。
+    bool funcCommitWillConsume(int key) const;
+
     bool isLfMode() const { return _lfMode; }
     bool isDeleteMode() const { return _deleteMode; }
     std::string modeLabel() const;
@@ -116,6 +133,9 @@ public:
     }
 
     void beginPredict(const std::string &text, bool afterSpaceCommit = false);
+    bool commitPredictCandidate(int idx, std::string &out, bool afterSpace = false);
+    bool handleFuncCommit(int slot, std::string &out);
+    int effectivePageSize() const;
     void endPredict() { _predicting = false; _predChar = ""; }
     bool predicting() const { return _predicting; }
     void handleHostBackspace();

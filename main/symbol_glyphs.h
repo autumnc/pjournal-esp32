@@ -966,6 +966,92 @@ static const uint8_t SYM_FOLD_28_BITS[] = {
     0x3F, 0xFF, 0xFE, 0x00,
 };
 
+// --- 功能键符号 28pt (AdwaitaMono-Bold 渲染) ---
+static const uint8_t SYM_FUNC_ALT_28_BITS[] = {
+    0xFC, 0x3C, 0xFE, 0x3C, 0x07, 0x00, 0x07, 0x00, 0x03, 0x80, 0x01, 0xC0,
+    0x01, 0xC0, 0x00, 0xFC, 0x00, 0x7C,
+};
+// U+2325 ⌥: 14x9 xo=1 yo=15 adv=17
+static const uint8_t SYM_FUNC_WIN_28_BITS[] = {
+    0xFF, 0xF8, 0xFF, 0xF8, 0xC7, 0x18, 0xC7, 0x18, 0xC7, 0x18, 0xC7, 0x18,
+    0xFF, 0xF8, 0xFF, 0xF8, 0xC7, 0x18, 0xC7, 0x18, 0xC7, 0x18, 0xC7, 0x18,
+    0xFF, 0xF8, 0xFF, 0xF8,
+};
+// U+229E ⊞: 13x14 xo=2 yo=17 adv=17
+static const uint8_t SYM_FUNC_SPACE_28_BITS[] = {
+    0xE0, 0x78, 0xE0, 0x78, 0xFF, 0xF8, 0xFF, 0xF8, 0xFF, 0xF8,
+};
+// U+2423 ␣: 13x5 xo=2 yo=2 adv=17
+static const uint8_t SYM_FUNC_TAB_28_BITS[] = {
+    0xE0, 0x00, 0x00, 0xE1, 0x00, 0x00, 0xE1, 0x00, 0x00, 0xE7, 0x00, 0x00,
+    0xEF, 0xFF, 0x80, 0xFF, 0xFF, 0x80, 0xEF, 0xFF, 0x80, 0xE7, 0x00, 0x00,
+    0xE3, 0x00, 0x00, 0xE1, 0x00, 0x00, 0xE0, 0x00, 0xC0, 0x00, 0x20, 0xC0,
+    0x00, 0x10, 0xC0, 0x00, 0x18, 0xC0, 0x3F, 0xFC, 0xC0, 0x3F, 0xFE, 0xC0,
+    0x3F, 0xFE, 0xC0, 0x00, 0x1C, 0xC0, 0x00, 0x18, 0xC0, 0x00, 0x10, 0xC0,
+    0x00, 0x20, 0xC0, 0x00, 0x00, 0xC0,
+};
+// U+2B7E ⭾: 18x22 xo=-1 yo=21 adv=17
+static const uint8_t SYM_FUNC_SHIFT_28_BITS[] = {
+    0x04, 0x00, 0x04, 0x00, 0x0E, 0x00, 0x1B, 0x00, 0x31, 0x00, 0x21, 0x80,
+    0x71, 0xC0, 0xB1, 0x00, 0x31, 0x00, 0x31, 0x00, 0x31, 0x00, 0x31, 0x00,
+    0x31, 0x00, 0x31, 0x00, 0x31, 0x00, 0x31, 0x00, 0x31, 0x00, 0x31, 0x00,
+    0x31, 0x00, 0x31, 0x00, 0x31, 0x00, 0x31, 0x00, 0x31, 0x00, 0x3F, 0x00,
+};
+// U+21E7 ⇧: 10x24 xo=3 yo=22 adv=17
+
+// --- 功能键符号 22pt (AdwaitaMono-Bold 渲染) ---
+static const uint8_t SYM_FUNC_ALT_22_BITS[] = {
+    0xF9, 0xE0, 0xF9, 0xE0, 0x0C, 0x00, 0x0E, 0x00, 0x06, 0x00, 0x03, 0xE0,
+    0x03, 0xE0,
+};
+// U+2325 ⌥: 11x7 xo=1 yo=11 adv=13
+static const uint8_t SYM_FUNC_WIN_22_BITS[] = {
+    0xFF, 0xE0, 0xFF, 0xE0, 0xC6, 0x60, 0xC6, 0x60, 0xC6, 0x60, 0xFF, 0xE0,
+    0xFF, 0xE0, 0xC6, 0x60, 0xC6, 0x60, 0xFF, 0xE0, 0xFF, 0xE0,
+};
+// U+229E ⊞: 11x11 xo=1 yo=13 adv=13
+static const uint8_t SYM_FUNC_SPACE_22_BITS[] = {
+    0xC1, 0x80, 0xC1, 0x80, 0xFF, 0x80, 0xFF, 0x80,
+};
+// U+2423 ␣: 9x4 xo=2 yo=2 adv=13
+static const uint8_t SYM_FUNC_TAB_22_BITS[] = {
+    0xC0, 0x00, 0xC4, 0x00, 0xCC, 0x00, 0xDC, 0x00, 0xFF, 0xF8, 0xFF, 0xF8,
+    0xCC, 0x00, 0xC4, 0x00, 0xC4, 0x00, 0x01, 0x1C, 0x01, 0x9C, 0x01, 0xDC,
+    0xFF, 0xFC, 0xFF, 0xFC, 0x01, 0xDC, 0x01, 0x9C, 0x01, 0x1C, 0x00, 0x1C,
+};
+// U+2B7E ⭾: 14x18 xo=-1 yo=16 adv=13
+static const uint8_t SYM_FUNC_SHIFT_22_BITS[] = {
+    0x10, 0x18, 0x28, 0x64, 0x44, 0xC6, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44,
+    0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x7C,
+};
+// U+21E7 ⇧: 7x19 xo=3 yo=17 adv=13
+
+// --- 功能键符号 18pt (AdwaitaMono-Bold 渲染) ---
+static const uint8_t SYM_FUNC_ALT_16_BITS[] = {
+    0xF3, 0x80, 0xF3, 0x80, 0x18, 0x00, 0x0C, 0x00, 0x0F, 0x80, 0x07, 0x80,
+};
+// U+2325 ⌥: 9x6 xo=1 yo=9 adv=11
+static const uint8_t SYM_FUNC_WIN_16_BITS[] = {
+    0xFF, 0x80, 0xFF, 0x80, 0xC9, 0x80, 0xC9, 0x80, 0xFF, 0x80, 0xFF, 0x80,
+    0xC9, 0x80, 0xFF, 0x80, 0xFF, 0x80,
+};
+// U+229E ⊞: 9x9 xo=1 yo=11 adv=11
+static const uint8_t SYM_FUNC_SPACE_16_BITS[] = {
+    0xC3, 0xFF, 0xFF,
+};
+// U+2423 ␣: 8x3 xo=1 yo=1 adv=11
+static const uint8_t SYM_FUNC_TAB_16_BITS[] = {
+    0x80, 0x00, 0x88, 0x00, 0x98, 0x00, 0xBF, 0xC0, 0xBF, 0xC0, 0x98, 0x00,
+    0x88, 0x00, 0x82, 0x60, 0x02, 0x60, 0xFF, 0x60, 0xFF, 0xE0, 0x03, 0x60,
+    0x02, 0x60, 0x02, 0x60,
+};
+// U+2B7E ⭾: 11x14 xo=-1 yo=13 adv=11
+static const uint8_t SYM_FUNC_SHIFT_16_BITS[] = {
+    0x10, 0x28, 0x68, 0xCE, 0x48, 0x48, 0x48, 0x48, 0x48, 0x48, 0x48, 0x48,
+    0x48, 0x48, 0x38,
+};
+// U+21E7 ⇧: 7x15 xo=2 yo=15 adv=11
+
 static const SymbolGlyph g_symbolGlyphs_28[] = {
     { 11, 12, 1, 16, 14, SYM_TRI_RIGHT_28_BITS },
     // U+25B8 TRI_RIGHT
@@ -1065,6 +1151,11 @@ static const SymbolGlyph g_symbolGlyphs_28[] = {
     { 14, 14, 0, 17, 14, SYM_BOX_BLANK_28_BITS },  // U+F0131 待办
     { 14, 14, 0, 17, 14, SYM_BOX_MARKED_28_BITS },  // U+F0132 完成
     { 25, 25, 0, 22, 28, SYM_FOLD_28_BITS },  // U+F09DA 折叠标志
+    { 14, 9, 1, 15, 17, SYM_FUNC_ALT_28_BITS },  // U+2325 ⌥
+    { 13, 14, 2, 17, 17, SYM_FUNC_WIN_28_BITS },  // U+229E ⊞
+    { 13, 5, 2, 2, 17, SYM_FUNC_SPACE_28_BITS },  // U+2423 ␣
+    { 18, 22, -1, 21, 17, SYM_FUNC_TAB_28_BITS },  // U+2B7E ⭾
+    { 10, 24, 3, 22, 17, SYM_FUNC_SHIFT_28_BITS },  // U+21E7 ⇧
 };
 
 // --- 22pt (ascent=17) ---
@@ -1983,6 +2074,11 @@ static const SymbolGlyph g_symbolGlyphs_22[] = {
     { 11, 10, 0, 13, 11, SYM_BOX_BLANK_22_BITS },  // U+F0131 待办
     { 11, 10, 0, 13, 11, SYM_BOX_MARKED_22_BITS },  // U+F0132 完成
     { 20, 20, 0, 17, 22, SYM_FOLD_22_BITS },  // U+F09DA 折叠标志
+    { 11, 7, 1, 11, 13, SYM_FUNC_ALT_22_BITS },  // U+2325 ⌥
+    { 11, 11, 1, 13, 13, SYM_FUNC_WIN_22_BITS },  // U+229E ⊞
+    { 9, 4, 2, 2, 13, SYM_FUNC_SPACE_22_BITS },  // U+2423 ␣
+    { 14, 18, -1, 16, 13, SYM_FUNC_TAB_22_BITS },  // U+2B7E ⭾
+    { 7, 19, 3, 17, 13, SYM_FUNC_SHIFT_22_BITS },  // U+21E7 ⇧
 };
 
 // --- 16pt (ascent=14) ---
@@ -2063,6 +2159,11 @@ static const SymbolGlyph g_symbolGlyphs_16[] = {
     { 8, 8, 0, 10, 8, SYM_BOX_MARKED_16_BITS }, // U+F0132 完成
     { 8, 10, 1, 10, 8, SYM_TRI_RIGHT_22_BITS }, // U+25B8 折叠三角
     { 15, 15, 0, 14, 16, SYM_FOLD_16_BITS },    // U+F09DA 折叠标志
+    { 9, 6, 1, 9, 11, SYM_FUNC_ALT_16_BITS },  // U+2325 ⌥
+    { 9, 9, 1, 11, 11, SYM_FUNC_WIN_16_BITS },  // U+229E ⊞
+    { 8, 3, 1, 1, 11, SYM_FUNC_SPACE_16_BITS },  // U+2423 ␣
+    { 11, 14, -1, 13, 11, SYM_FUNC_TAB_16_BITS },  // U+2B7E ⭾
+    { 7, 15, 2, 15, 11, SYM_FUNC_SHIFT_16_BITS },  // U+21E7 ⇧
 };
 
 inline const SymbolGlyph *getSymbolGlyph(uint32_t cp, int font_size) {
@@ -2086,6 +2187,12 @@ inline const SymbolGlyph *getSymbolGlyph(uint32_t cp, int font_size) {
             case 0xF0132: return &g_symbolGlyphs_16[12];
             case 0x25B8: return &g_symbolGlyphs_16[13];
             case 0xF09DA: return &g_symbolGlyphs_16[14];
+            // 功能键上屏符号: ⌥ ⊞ ␣ ⭾ ⇧
+            case 0x2325: return &g_symbolGlyphs_16[15];
+            case 0x229E: return &g_symbolGlyphs_16[16];
+            case 0x2423: return &g_symbolGlyphs_16[17];
+            case 0x2B7E: return &g_symbolGlyphs_16[18];
+            case 0x21E7: return &g_symbolGlyphs_16[19];
             default: return nullptr;
         }
     }
@@ -2184,6 +2291,12 @@ case 0xE00D: if (font_size == 22) return &g_symbolGlyphs_22[20]; return nullptr;
                 case 0xF0132: return (font_size == 28) ? &g_symbolGlyphs_28[52] : (font_size == 22) ? &g_symbolGlyphs_22[65] : nullptr;
                 case 0xF09DA: return (font_size == 28) ? &g_symbolGlyphs_28[53] : (font_size == 22) ? &g_symbolGlyphs_22[66] : nullptr;
 
+        // 功能键上屏符号: ⌥ ⊞ ␣ ⭾ ⇧ (AdwaitaMono-Bold, 可手改)
+        case 0x2325: if (font_size == 28) return &g_symbolGlyphs_28[54]; if (font_size == 22) return &g_symbolGlyphs_22[67]; return nullptr;
+        case 0x229E: if (font_size == 28) return &g_symbolGlyphs_28[55]; if (font_size == 22) return &g_symbolGlyphs_22[68]; return nullptr;
+        case 0x2423: if (font_size == 28) return &g_symbolGlyphs_28[56]; if (font_size == 22) return &g_symbolGlyphs_22[69]; return nullptr;
+        case 0x2B7E: if (font_size == 28) return &g_symbolGlyphs_28[57]; if (font_size == 22) return &g_symbolGlyphs_22[70]; return nullptr;
+        case 0x21E7: if (font_size == 28) return &g_symbolGlyphs_28[58]; if (font_size == 22) return &g_symbolGlyphs_22[71]; return nullptr;
         default: return nullptr;
     }
 }

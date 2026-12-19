@@ -59,6 +59,7 @@ struct ScreenContext {
 #define KEY_FULLWIDTH_TOGGLE 0x8B
 #define KEY_TRAD_TOGGLE 0x8C
 #define KEY_LSHIFT_TAP 0x8D
+#define KEY_RSHIFT_TAP 0xA8  // 右Shift 单击事件(功能键上屏用)
 #define KEY_HOME       0x8E
 #define KEY_END        0x8F
 #define KEY_PAGE_UP    0xA0
