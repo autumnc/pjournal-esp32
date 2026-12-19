@@ -475,7 +475,7 @@ gh api -X POST repos/autumnc/pjournal-esp32/pages \
 
 ## 版本
 
-当前版本: v5.0.8
+当前版本: v5.0.9
 
 ## License
 
