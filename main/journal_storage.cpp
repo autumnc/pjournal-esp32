@@ -248,8 +248,9 @@ bool JournalStorage::saveEntryRaw(const std::string &filename, const std::string
     ensureDir();
     std::string path = basePath() + "/" + filename;
     if (createHistory && g_settings.versionHistory() && filename.rfind("__", 0) != 0 && fileExists(path)) {
-        std::string old = readWholeFile(path);
-        if (old != content) saveJournalHistoryVersion(basePath(), filename, old);
+        std::string old;
+        if (readTextFileLimited(path, old) == TextFileStatus::Ok && old != content)
+            saveJournalHistoryVersion(basePath(), filename, old);
     }
     if (!safeWriteFile(path, content)) {
         if (s_sd_mutex) xSemaphoreGiveRecursive(s_sd_mutex);
@@ -272,15 +273,24 @@ bool JournalStorage::saveRecoveryDraft(const std::string &content, const std::st
     return ok;
 }
 
-bool JournalStorage::loadRecoveryDraft(std::string &content, std::string &meta) {
-    if (!mounted_) return false;
+TextFileStatus JournalStorage::loadRecoveryDraft(std::string &content, std::string &meta) {
+    content.clear();
+    meta.clear();
+    if (!mounted_) return TextFileStatus::IoError;
     if (s_sd_mutex) xSemaphoreTakeRecursive(s_sd_mutex, portMAX_DELAY);
     std::string dir = basePath() + "/.recovery";
-    content = readWholeFile(dir + "/editor.tmp");
-    meta = readWholeFile(dir + "/editor.meta");
-    bool ok = !content.empty() || !meta.empty();
+    TextFileStatus cs = readTextFileLimited(dir + "/editor.tmp", content);
+    if (cs != TextFileStatus::Ok && cs != TextFileStatus::NotFound) {
+        if (s_sd_mutex) xSemaphoreGiveRecursive(s_sd_mutex);
+        content.clear();
+        meta.clear();
+        return cs;
+    }
+    TextFileStatus ms = readTextFileLimited(dir + "/editor.meta", meta);
+    if (ms != TextFileStatus::Ok) meta.clear();
     if (s_sd_mutex) xSemaphoreGiveRecursive(s_sd_mutex);
-    return ok;
+    if (!content.empty() || !meta.empty()) return TextFileStatus::Ok;
+    return cs != TextFileStatus::Ok ? cs : TextFileStatus::NotFound;
 }
 
 void JournalStorage::clearRecoveryDraft() {
@@ -329,23 +339,35 @@ std::vector<JournalHistoryVersion> JournalStorage::listHistoryVersions(const std
 }
 
 std::string JournalStorage::readHistoryVersion(const std::string &filename, const std::string &historyFilename) {
-    if (!mounted_ || !isSafeHistoryFilename(historyFilename)) return "";
+    std::string out;
+    readHistoryVersionChecked(filename, historyFilename, out);
+    return out;
+}
+
+TextFileStatus JournalStorage::readHistoryVersionChecked(const std::string &filename,
+                                                         const std::string &historyFilename,
+                                                         std::string &out) {
+    out.clear();
+    if (!mounted_) return TextFileStatus::IoError;
+    if (!isSafeHistoryFilename(historyFilename)) return TextFileStatus::NotFound;
     if (s_sd_mutex) xSemaphoreTakeRecursive(s_sd_mutex, portMAX_DELAY);
-    std::string content = readWholeFile(historyDirFor(basePath(), filename) + "/" + historyFilename);
+    TextFileStatus st = readTextFileLimited(historyDirFor(basePath(), filename) + "/" + historyFilename, out);
     if (s_sd_mutex) xSemaphoreGiveRecursive(s_sd_mutex);
-    return content;
+    return st;
 }
 
 bool JournalStorage::restoreHistoryVersion(const std::string &filename, const std::string &historyFilename) {
     if (!mounted_ || !isSafeHistoryFilename(historyFilename)) return false;
-    std::string content = readHistoryVersion(filename, historyFilename);
+    std::string content;
+    if (readHistoryVersionChecked(filename, historyFilename, content) != TextFileStatus::Ok) return false;
     if (content.empty()) return false;
     if (s_sd_mutex) xSemaphoreTakeRecursive(s_sd_mutex, portMAX_DELAY);
     ensureDir();
     std::string path = basePath() + "/" + filename;
     if (fileExists(path)) {
-        std::string old = readWholeFile(path);
-        if (old != content) saveJournalHistoryVersion(basePath(), filename, old);
+        std::string old;
+        if (readTextFileLimited(path, old) == TextFileStatus::Ok && old != content)
+            saveJournalHistoryVersion(basePath(), filename, old);
     }
     bool ok = safeWriteFile(path, content);
     if (ok) {
@@ -459,22 +481,19 @@ std::vector<std::pair<std::string, time_t>> JournalStorage::listFileMtimes() {
 }
 
 std::string JournalStorage::readEntry(const std::string &filename) {
-    if (!mounted_) return "";
+    std::string out;
+    readEntryChecked(filename, out);
+    return out;
+}
+
+TextFileStatus JournalStorage::readEntryChecked(const std::string &filename, std::string &out) {
+    out.clear();
+    if (!mounted_) return TextFileStatus::IoError;
     if (s_sd_mutex) xSemaphoreTakeRecursive(s_sd_mutex, portMAX_DELAY);
     std::string path = basePath() + "/" + filename;
-    repairSafeWriteFile(path);
-    FILE *f = fopen(path.c_str(), "r");
-    if (!f) { if (s_sd_mutex) xSemaphoreGiveRecursive(s_sd_mutex); return ""; }
-    std::string result;
-    char buf[256];
-    int n;
-    while ((n = fread(buf, 1, sizeof(buf) - 1, f)) > 0) {
-        buf[n] = 0;
-        result += buf;
-    }
-    fclose(f);
+    TextFileStatus st = readTextFileLimited(path, out);
     if (s_sd_mutex) xSemaphoreGiveRecursive(s_sd_mutex);
-    return result;
+    return st;
 }
 
 static bool asciiContainsLen(const char *hay, size_t len, const std::string &needleLower) {

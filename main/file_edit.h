@@ -2,6 +2,7 @@
 
 #include <string>
 #include <vector>
+#include "safe_file.h"
 
 extern bool g_fileEdit;
 
@@ -15,6 +16,7 @@ bool fileEditInit();
 std::string fileEditCurrentPath();
 void fileEditSetCurrentPath(const std::string &path);
 std::string fileEditLoad();
+TextFileStatus fileEditLoadChecked(std::string &out);
 bool fileEditSave(const std::string &text);
 std::vector<FileEditEntry> fileEditListDir(const std::string &dir);
 std::string fileEditCurrentDir();

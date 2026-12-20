@@ -1115,6 +1115,13 @@ AppState screen_outline_handle(int key, ScreenContext &ctx) {
             std::string content = readContentFile(fullPath);
             std::string body = extractBody(content);
             if (body.empty()) body = content;
+            TextFileStatus editSt = checkTextContent(body);
+            if (editSt != TextFileStatus::Ok) {
+                ctx.statusMessage = textFileStatusMessage(editSt);
+                ctx.statusDuration = 30;
+                drawOutlineDetail();
+                return APP_OUTLINE;
+            }
             ctx.editContent = body;
             g.pendingJournalFile = std::string("__outline_") + file;
             ctx.editFilename = g.pendingJournalFile;

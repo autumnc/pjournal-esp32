@@ -188,6 +188,19 @@ VerticalLayoutMetrics verticalMetrics(int x, int y, int w, int h) {
     return m;
 }
 
+bool verticalCellsWithinBudget(const std::vector<std::string> &lines,
+                               const std::vector<char> *hiddenLines) {
+    size_t cells = 0;
+    for (int li = 0; li < (int)lines.size(); li++) {
+        if (hiddenLines && li < (int)hiddenLines->size() && (*hiddenLines)[li]) continue;
+        for (unsigned char c : lines[li]) {
+            if ((c & 0xC0) == 0x80) continue;  // UTF-8 续字节
+            if (++cells > kVerticalMaxCells) return false;
+        }
+    }
+    return true;
+}
+
 VerticalData buildVerticalData(const std::vector<std::string> &lines, int rowsPerCol,
                                const std::vector<char> *hiddenLines,
                                const std::vector<MdLineInfo> *mdInfo,

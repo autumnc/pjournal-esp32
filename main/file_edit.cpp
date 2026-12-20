@@ -67,7 +67,13 @@ void fileEditSetCurrentPath(const std::string &path) {
 }
 
 std::string fileEditLoad() {
-    return readWholeFile(fileEditCurrentPath());
+    std::string out;
+    fileEditLoadChecked(out);
+    return out;
+}
+
+TextFileStatus fileEditLoadChecked(std::string &out) {
+    return readTextFileLimited(fileEditCurrentPath(), out);
 }
 
 bool fileEditSave(const std::string &text) {

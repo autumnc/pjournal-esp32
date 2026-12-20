@@ -46,6 +46,14 @@ enum class VerticalGuideStyle {
 
 VerticalLayoutMetrics verticalMetrics(int x, int y, int w, int h);
 
+// 竖排每个字符一格 VerticalCell(约 52B), 整篇重建且每次按键/重绘都跑。
+// 文档总字数超过该预算时调用方应回退横排, 避免单次构建吃掉数 MB PSRAM。
+constexpr size_t kVerticalMaxCells = 20000;
+
+// 只按 UTF-8 首字节计数(不做分解/不分配), 超过预算即提前返回 false。
+bool verticalCellsWithinBudget(const std::vector<std::string> &lines,
+                               const std::vector<char> *hiddenLines = nullptr);
+
 // Chunk visible lines into columns of rowsPerCol cells. hiddenLines marks
 // lines swallowed by folded headings; mdInfo (optional) enables Markdown
 // marker cells via mdVerticalCells (foldedHeadings add the fold-marker cell).

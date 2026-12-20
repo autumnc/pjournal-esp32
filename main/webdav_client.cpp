@@ -487,8 +487,13 @@ SyncResult WebDavClient::sync(const std::string &localDir) {
                 else failed++;
             } else {
                 // Local new → upload
-                std::string content = g_journal.readEntry(fname);
-                if (upload(remoteDir + fname, content)) {
+                std::string content;
+                TextFileStatus rd = g_journal.readEntryChecked(fname, content);
+                if (rd != TextFileStatus::Ok) {
+                    // 读取被拒(过大/U盘占用等): 绝不能拿空内容覆盖远端
+                    ESP_LOGW(TAG, "Skip upload %s: %s", fname.c_str(), textFileStatusMessage(rd));
+                    failed++;
+                } else if (upload(remoteDir + fname, content)) {
                     uploaded++;
                     newState[fname] = localMtime;
                 } else {
@@ -515,8 +520,13 @@ SyncResult WebDavClient::sync(const std::string &localDir) {
                 skipped++;
                 newState[fname] = lm ? lm : rm;
             } else if (lm > rm) {
-                std::string content = g_journal.readEntry(fname);
-                if (upload(remoteDir + fname, content)) {
+                std::string content;
+                TextFileStatus rd = g_journal.readEntryChecked(fname, content);
+                if (rd != TextFileStatus::Ok) {
+                    ESP_LOGW(TAG, "Skip upload %s: %s", fname.c_str(), textFileStatusMessage(rd));
+                    failed++;
+                    newState[fname] = prevState.count(fname) ? prevState[fname] : lm;
+                } else if (upload(remoteDir + fname, content)) {
                     uploaded++;
                     newState[fname] = lm;
                 } else {

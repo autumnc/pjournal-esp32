@@ -980,7 +980,13 @@ static bool applyPendingEdit() {
     if (g.pendingTemp.empty()) return false;
 
     std::string path = std::string(FLOMO_TMP_DIR) + "/" + g.pendingTemp;
-    std::string content = readWholeFile(path);
+    std::string content;
+    if (readTextFileLimited(path, content) != TextFileStatus::Ok) {
+        remove(path.c_str());
+        g.pendingTemp.clear();
+        g.pendingSlug.clear();
+        return false;
+    }
     remove(path.c_str());
     std::string slug = g.pendingSlug;
     g.pendingTemp.clear();

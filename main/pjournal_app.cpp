@@ -85,6 +85,7 @@ static struct {
 } g_browser;
 static struct { std::vector<std::string> lines; int scroll = 0; std::string filename;
     std::string dateStr;
+    std::string errorMsg;
     std::vector<VRow> cachedVrows; bool vrowsDirty = true;
     bool vrowsCachedFirstLineIndent = false;
     std::vector<MdLineInfo> cachedMdInfo; bool mdInfoDirty = true; bool mdCachedOn = false;
@@ -875,8 +876,12 @@ AppState screen_browser_handle(int key, ScreenContext &ctx) {
                 if (wasFullText && !g_browser.searchQuery.empty()) startFullTextScan();
             } else if (sel && (key == 'e' || key == 'E')) {
                 ctx.prevState = APP_BROWSER;
-                std::string content = g_journal.readEntry(sel->filename);
-                if (!content.empty()) {
+                std::string content;
+                TextFileStatus st = g_journal.readEntryChecked(sel->filename, content);
+                if (st != TextFileStatus::Ok) {
+                    ctx.statusMessage = textFileStatusMessage(st);
+                    ctx.statusDuration = 30;
+                } else if (!content.empty()) {
                     ctx.editContent = extractBody(content);
                     ctx.editFilename = sel->filename;
                     ctx.promptMode = false;
@@ -885,8 +890,12 @@ AppState screen_browser_handle(int key, ScreenContext &ctx) {
                     return APP_EDITOR;
                 }
             } else if (sel && key == 0x13) {
-                auto content = g_journal.readEntry(sel->filename);
-                if (!content.empty()) {
+                std::string content;
+                TextFileStatus st = g_journal.readEntryChecked(sel->filename, content);
+                if (st != TextFileStatus::Ok) {
+                    ctx.statusMessage = textFileStatusMessage(st);
+                    ctx.statusDuration = 30;
+                } else if (!content.empty()) {
                     auto body = extractBody(content);
                     if (!body.empty()) {
                         g_flomoPendingText = body;
@@ -966,12 +975,18 @@ AppState screen_browser_handle(int key, ScreenContext &ctx) {
 // ── Viewer Screen ──────────────────────────────────────────────────────
 void screen_viewer_init(const std::string &filename) {
     g_viewer.filename = filename; g_viewer.scroll = 0; g_viewer.lines.clear();
+    g_viewer.errorMsg.clear();
     g_viewer.vrowsDirty = true;
     g_viewer.mdInfoDirty = true;
     if (filename.length() >= 15)
         g_viewer.dateStr = filename.substr(0,10) + " " + filename.substr(11,2) + ":" + filename.substr(13,2);
     else g_viewer.dateStr = filename;
-    std::string content = g_journal.readEntry(filename);
+    std::string content;
+    TextFileStatus st = g_journal.readEntryChecked(filename, content);
+    if (st != TextFileStatus::Ok) {
+        g_viewer.errorMsg = textFileStatusMessage(st);
+        return;
+    }
     if (content.empty()) return;
     size_t pos = 0;
     while (pos < content.length()) {
@@ -987,8 +1002,12 @@ AppState screen_viewer_handle(int key, ScreenContext &ctx) {
     if (key == 'e' || key == 'E') {
         ctx.prevState = APP_VIEWER;
         ctx.selectedEntry = g_viewer.filename;
-        std::string content = g_journal.readEntry(g_viewer.filename);
-        if (!content.empty()) {
+        std::string content;
+        TextFileStatus st = g_journal.readEntryChecked(g_viewer.filename, content);
+        if (st != TextFileStatus::Ok) {
+            ctx.statusMessage = textFileStatusMessage(st);
+            ctx.statusDuration = 30;
+        } else if (!content.empty()) {
             ctx.editContent = extractBody(content);
             ctx.editFilename = g_viewer.filename;
             ctx.promptMode = false;
@@ -1004,8 +1023,12 @@ AppState screen_viewer_handle(int key, ScreenContext &ctx) {
         return APP_HISTORY;
     }
     if (key == 'f' || key == 'F') {
-        std::string content = g_journal.readEntry(g_viewer.filename);
-        if (!content.empty()) {
+        std::string content;
+        TextFileStatus st = g_journal.readEntryChecked(g_viewer.filename, content);
+        if (st != TextFileStatus::Ok) {
+            ctx.statusMessage = textFileStatusMessage(st);
+            ctx.statusDuration = 30;
+        } else if (!content.empty()) {
             auto body = extractBody(content);
             if (!body.empty()) {
                 g_flomoPendingText = body;
@@ -1021,7 +1044,18 @@ AppState screen_viewer_handle(int key, ScreenContext &ctx) {
     const int contentY = sepY + 26;
     const int contentMaxY = STATUS_Y;
 
-    if (editorVertical()) {
+    if (!g_viewer.errorMsg.empty()) {
+        ui_clear();
+        std::string header = g_viewer.dateStr.empty() ? g_viewer.filename : g_viewer.dateStr;
+        ui_draw_text(4, headerY, header.c_str(), true);
+        u8g2_SetDrawColor(g_u8g2, 0);
+        u8g2_DrawHLine(g_u8g2, 4, sepY, SCREEN_W - 8);
+        ui_draw_text_centered((contentY + contentMaxY) / 2, g_viewer.errorMsg.c_str());
+        ui_commit();
+        return APP_VIEWER;
+    }
+
+    if (editorVertical() && verticalCellsWithinBudget(g_viewer.lines, nullptr)) {
         // 竖排首字墨迹顶边对齐横排首行墨迹顶边(基线-上伸部),顶部不留整行空白
         int vTop = contentY - g_font.ascent();
         VerticalLayoutMetrics vm = verticalMetrics(6, vTop, SCREEN_W - 12, contentMaxY - vTop);
@@ -1186,7 +1220,7 @@ static void drawHistoryPreview() {
     const int sepY = headerY + g_font.descent();
     const int contentY = sepY + 26;
     const int contentMaxY = STATUS_Y;
-    if (editorVertical()) {
+    if (editorVertical() && verticalCellsWithinBudget(g_history.lines, nullptr)) {
         // 竖排首字墨迹顶边对齐横排首行墨迹顶边(基线-上伸部),顶部不留整行空白
         int vTop = contentY - g_font.ascent();
         VerticalLayoutMetrics vm = verticalMetrics(6, vTop, SCREEN_W - 12, contentMaxY - vTop);
@@ -1253,10 +1287,11 @@ AppState screen_history_handle(int key, ScreenContext &ctx) {
                 std::string hist = g_history.versions[g_history.selection].filename;
                 bool ok = g_journal.restoreHistoryVersion(g_history.filename, hist);
                 if (ok) {
-                    std::string content = g_journal.readEntry(g_history.filename);
+                    std::string content;
+                    TextFileStatus rd = g_journal.readEntryChecked(g_history.filename, content);
                     if (g_history.returnTo == APP_EDITOR) {
                         ctx.editFilename = g_history.filename;
-                        ctx.editContent = extractBody(content);
+                        if (rd == TextFileStatus::Ok) ctx.editContent = extractBody(content);
                         ctx.promptMode = false;
                         ctx.promptText = "";
                         app_editor_request_reinit();
@@ -1311,7 +1346,9 @@ AppState screen_history_handle(int key, ScreenContext &ctx) {
     if (g_history.preview) {
         int visible = 1;
         int maxScroll = 0;
-        if (editorVertical()) {
+        const bool vertical = editorVertical() &&
+                              verticalCellsWithinBudget(g_history.lines, nullptr);
+        if (vertical) {
             // 与 drawHistoryPreview 竖排参数保持一致(墨迹顶边对齐横排)
             int contentY = FONT_H + g_font.descent() + 26;
             int vTop = contentY - g_font.ascent();
@@ -1338,10 +1375,10 @@ AppState screen_history_handle(int key, ScreenContext &ctx) {
             drawHistoryList();
             return APP_HISTORY;
         }
-        if (key == 'j' || key == KEY_DOWN || (editorVertical() && key == KEY_LEFT)) {
+        if (key == 'j' || key == KEY_DOWN || (vertical && key == KEY_LEFT)) {
             if (g_history.previewScroll < maxScroll) g_history.previewScroll++;
         }
-        if (key == 'k' || key == KEY_UP || (editorVertical() && key == KEY_RIGHT)) {
+        if (key == 'k' || key == KEY_UP || (vertical && key == KEY_RIGHT)) {
             if (g_history.previewScroll > 0) g_history.previewScroll--;
         }
         if (key == KEY_PAGE_DOWN) { g_history.previewScroll += visible; if (g_history.previewScroll > maxScroll) g_history.previewScroll = maxScroll; }
@@ -1361,7 +1398,15 @@ AppState screen_history_handle(int key, ScreenContext &ctx) {
     if (key == 'k' || key == KEY_UP) { if (g_history.selection > 0) g_history.selection--; }
     if ((key == 0x0A || key == 0x0D) && total > 0) {
         ui_clear(); ui_show_message_centered("正在读取..."); ui_commit();
-        std::string content = g_journal.readHistoryVersion(g_history.filename, g_history.versions[g_history.selection].filename);
+        std::string content;
+        TextFileStatus st = g_journal.readHistoryVersionChecked(
+            g_history.filename, g_history.versions[g_history.selection].filename, content);
+        if (st != TextFileStatus::Ok) {
+            ctx.statusMessage = textFileStatusMessage(st);
+            ctx.statusDuration = 30;
+            drawHistoryList();
+            return APP_HISTORY;
+        }
         loadHistoryPreviewText(content);
         g_history.preview = true;
         drawHistoryPreview();

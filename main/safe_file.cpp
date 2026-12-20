@@ -84,6 +84,71 @@ std::string readWholeFile(const std::string &path) {
     return result;
 }
 
+TextFileStatus checkTextContent(const std::string &content) {
+    if (content.size() > kTextFileMaxBytes) return TextFileStatus::TooLarge;
+    size_t lines = 0;
+    size_t payload = 0;
+    size_t lineStart = 0;
+    const size_t n = content.size();
+    for (size_t i = 0; i <= n; i++) {
+        if (i != n && content[i] != '\n') continue;
+        size_t len = i - lineStart;
+        if (++lines > kTextFileMaxLines) return TextFileStatus::TooManyLines;
+        // 16..511 字节的行 payload 会分配在内部 RAM (SSO 15B / ALWAYSINTERNAL 512B)。
+        if (len >= 16 && len <= 511) {
+            payload += len + 1;
+            if (payload > kTextFileMaxInternalPayload) return TextFileStatus::TooHeavy;
+        }
+        lineStart = i + 1;
+    }
+    return TextFileStatus::Ok;
+}
+
+TextFileStatus readTextFileLimited(const std::string &path, std::string &out) {
+    out.clear();
+    if (usbMscActive()) return TextFileStatus::UsbBusy;
+    repairSafeWriteFile(path);
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0) return TextFileStatus::NotFound;
+    if (S_ISREG(st.st_mode) && st.st_size > 0 &&
+        (uint64_t)st.st_size > (uint64_t)kTextFileMaxBytes) {
+        return TextFileStatus::TooLarge;
+    }
+    FILE *f = fopen(path.c_str(), "r");
+    if (!f) return TextFileStatus::IoError;
+    std::string result;
+    if (st.st_size > 0) result.reserve((size_t)st.st_size);
+    char buf[512];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (result.size() + n > kTextFileMaxBytes) {
+            fclose(f);
+            return TextFileStatus::TooLarge;
+        }
+        result.append(buf, n);
+    }
+    bool readErr = ferror(f) != 0;
+    fclose(f);
+    if (readErr) return TextFileStatus::IoError;
+    TextFileStatus check = checkTextContent(result);
+    if (check != TextFileStatus::Ok) return check;
+    out = std::move(result);
+    return TextFileStatus::Ok;
+}
+
+const char *textFileStatusMessage(TextFileStatus status) {
+    switch (status) {
+        case TextFileStatus::Ok: return "";
+        case TextFileStatus::NotFound: return "文件不存在";
+        case TextFileStatus::TooLarge: return "文件过大（超过256KB），已拒绝打开";
+        case TextFileStatus::TooManyLines: return "行数过多（超过8000行），已拒绝打开";
+        case TextFileStatus::TooHeavy: return "短行过多，内存不足风险，已拒绝打开";
+        case TextFileStatus::UsbBusy: return "U盘模式中，暂不可读取";
+        case TextFileStatus::IoError:
+        default: return "读取失败";
+    }
+}
+
 static bool flushAndClose(FILE *f) {
     bool ok = fflush(f) == 0;
     int fd = fileno(f);

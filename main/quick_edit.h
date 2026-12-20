@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include "safe_file.h"
 
 // 快捷编辑模式: 直接编辑 SD 卡根目录的 /sdcard/0.txt ~ /sdcard/9.txt。
 // 由设置项 app_mode("quick") 开启, 重启后生效。
@@ -13,4 +14,5 @@ void quickEditNext();                 // 循环 +1 (9 -> 0)
 void quickEditPrev();                 // 循环 -1 (0 -> 9)
 std::string quickEditFilePath(int idx);
 std::string quickEditLoad(int idx);
+TextFileStatus quickEditLoadChecked(int idx, std::string &out);
 bool quickEditSave(int idx, const std::string &text, bool createHistory = true);

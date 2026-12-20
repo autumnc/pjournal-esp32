@@ -10,6 +10,7 @@
 #include <freertos/semphr.h>
 #include <esp_err.h>
 #include <sdmmc_cmd.h>
+#include "safe_file.h"
 
 struct JournalEntry {
     std::string filename;   // YYYY-MM-DD_HHMMSS.txt
@@ -40,11 +41,13 @@ public:
 
     // Write a recovery draft outside the normal journal index.
     bool saveRecoveryDraft(const std::string &content, const std::string &meta);
-    bool loadRecoveryDraft(std::string &content, std::string &meta);
+    TextFileStatus loadRecoveryDraft(std::string &content, std::string &meta);
     void clearRecoveryDraft();
 
     std::vector<JournalHistoryVersion> listHistoryVersions(const std::string &filename);
     std::string readHistoryVersion(const std::string &filename, const std::string &historyFilename);
+    TextFileStatus readHistoryVersionChecked(const std::string &filename, const std::string &historyFilename,
+                                             std::string &out);
     bool restoreHistoryVersion(const std::string &filename, const std::string &historyFilename);
     bool deleteHistoryVersion(const std::string &filename, const std::string &historyFilename);
 
@@ -56,6 +59,7 @@ public:
 
     // Read entry content by filename
     std::string readEntry(const std::string &filename);
+    TextFileStatus readEntryChecked(const std::string &filename, std::string &out);
 
     // 在单篇日记正文中做 ASCII 大小写不敏感的子串搜索（中文按字节精确匹配）。
     // 分块读取，缓冲显式分配在 PSRAM，不把整篇正文载入内存。

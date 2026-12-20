@@ -145,6 +145,9 @@ struct EditorState {
     int64_t lastUndoTime = 0;
     int64_t autoSaveTime = 0;
     bool modifiedSinceSave = false;
+    // 载入被上限拒绝: 当前文件内容未载入, 禁止保存/恢复覆盖原文件, 仅允许切文件或退出。
+    bool loadBlocked = false;
+    std::string loadBlockedMsg;
     ViState vi;
     std::string savedFilename;
     bool recoveryPrompt = false;
@@ -200,6 +203,7 @@ struct EditorState {
 };
 
 static EditorState g_editor;
+static void viSetMsg(const std::string &m);
 static EditorState s_stashedEditor;
 static bool s_hasStashedEditor = false;
 // 语音听写背景模式:只画正文,不画状态栏/候选条/行号。
@@ -252,7 +256,12 @@ static void markDirty() {
 
 // 打字机模式:光标钉在可视区中间(按键音效与输入模式无关,由设置单独控制)
 static bool editorTypewriter() { return g_settings.inputMode() == "typewriter"; }
-static bool editorVertical() { return g_settings.editorOrientation() == "vertical"; }
+static bool editorVerticalRequested() { return g_settings.editorOrientation() == "vertical"; }
+// 竖排整篇按字建格, 文档过大时回退横排, 避免每次按键重建数 MB 格子。
+static bool editorVertical() {
+    return editorVerticalRequested() &&
+           verticalCellsWithinBudget(g_editor.lines, nullptr);
+}
 
 // ── 行号槽 ───────────────────────────────────────────────────────────────
 // 仅横排编辑区显示;竖排从右往左分列,没有合适的左侧槽位,语音背景也不显示。
@@ -469,20 +478,37 @@ static const std::vector<MdLineInfo>& getMdInfo(bool mdOn) {
 
 static int getWordCount() {
     if (g_editor.wordCountDirty) {
-        std::string fullText;
-        for (auto &l : g_editor.lines) {
-            if (!fullText.empty()) fullText += '\n';
-            fullText += l;
-        }
-        g_editor.cachedWordCount = countVisibleChars(fullText);
+        // 逐行统计, 不再拼一份全文字符串(大文档下那是一笔纯额外的整篇拷贝)。
+        int count = 0;
+        for (const auto &l : g_editor.lines) count += countVisibleChars(l);
+        g_editor.cachedWordCount = count;
         g_editor.wordCountDirty = false;
     }
     return g_editor.cachedWordCount;
 }
 
 // ── Quick edit (快捷编辑) helpers ─────────────────────────────────────────
+static size_t currentEditorTextSizeEstimate() {
+    size_t n = 0;
+    for (const auto &l : g_editor.lines) n += l.size() + 1;
+    return n > 0 ? n - 1 : 0;
+}
+
+static int countNewlines(const std::string &s) {
+    int n = 0;
+    for (char c : s) if (c == '\n') n++;
+    return n;
+}
+
+// 编辑增长也守住载入上限, 避免保存出下次打不开的文件。
+static bool editorCanGrowBy(size_t addBytes, int addLines) {
+    if (g_editor.lines.size() + (size_t)addLines > kTextFileMaxLines) return false;
+    return currentEditorTextSizeEstimate() + addBytes <= kTextFileMaxBytes;
+}
+
 static std::string currentEditorText() {
     std::string text;
+    text.reserve(currentEditorTextSizeEstimate());
     for (auto &l : g_editor.lines) { text += l; text += '\n'; }
     while (!text.empty() && text.back() == '\n') text.pop_back();
     return text;
@@ -556,6 +582,14 @@ static void recordUndoSnapshot(UndoGroup group = UndoGroup::Structural) {
         now - g_editor.lastUndoTime < 1000000) {
         g_editor.lastUndoTime = now;
         clearRedoHistory();
+        return;
+    }
+    // 先在拼全文之前用行长度估算拦下超大快照, 避免为了判断大小先拷贝一份全文。
+    if (currentEditorTextSizeEstimate() > 96 * 1024 + 1024) {
+        g_editor.undoStack.clear();
+        g_editor.undoBytes = 0;
+        clearRedoHistory();
+        g_editor.lastUndoGroup = UndoGroup::None;
         return;
     }
     EditorSnapshot s = makeSnapshot();
@@ -750,14 +784,28 @@ static bool editorMakeLink(ScreenContext &ctx) {
     return true;
 }
 
-static void loadQuickEditFile() {
-    loadLinesIntoEditor(quickEditLoad(quickEditIndex()));
+static void resetLoadedEditorState(const std::string &content) {
+    loadLinesIntoEditor(content);
     g_editor.scroll = 0;
     g_editor.targetCx = -1;
     markDirty();
     g_editor.modifiedSinceSave = false;
     g_editor.autoSaveTime = 0;
     clearUndoHistory();
+}
+
+static void loadQuickEditFile() {
+    std::string content;
+    TextFileStatus st = quickEditLoadChecked(quickEditIndex(), content);
+    if (st != TextFileStatus::Ok) {
+        g_editor.loadBlocked = true;
+        g_editor.loadBlockedMsg = textFileStatusMessage(st);
+        content.clear();
+    } else {
+        g_editor.loadBlocked = false;
+        g_editor.loadBlockedMsg.clear();
+    }
+    resetLoadedEditorState(content);
 }
 
 // 是否为快捷编辑主会话(直接编辑 /sdcard/{n}.txt)。g_quickEdit 模式下若正
@@ -804,6 +852,7 @@ static void fileMgrClose() {
 
 static bool saveFileEditBeforeSwitch() {
     if (!inFileEditSession()) return true;
+    if (g_editor.loadBlocked) return true;  // 当前文件没载入, 不能拿空内容覆盖
     if (fileEditSave(currentEditorText())) {
         g_editor.modifiedSinceSave = false;
         return true;
@@ -811,14 +860,24 @@ static bool saveFileEditBeforeSwitch() {
     return false;
 }
 
+static void loadFileEditContent(const std::string &content) {
+    g_editor.loadBlocked = false;
+    g_editor.loadBlockedMsg.clear();
+    resetLoadedEditorState(content);
+}
+
 static void loadFileEditCurrent() {
-    loadLinesIntoEditor(fileEditLoad());
-    g_editor.scroll = 0;
-    g_editor.targetCx = -1;
-    markDirty();
-    g_editor.modifiedSinceSave = false;
-    g_editor.autoSaveTime = 0;
-    clearUndoHistory();
+    std::string content;
+    TextFileStatus st = fileEditLoadChecked(content);
+    if (st != TextFileStatus::Ok) {
+        g_editor.loadBlocked = true;
+        g_editor.loadBlockedMsg = textFileStatusMessage(st);
+        content.clear();
+    } else {
+        g_editor.loadBlocked = false;
+        g_editor.loadBlockedMsg.clear();
+    }
+    resetLoadedEditorState(content);
 }
 
 static std::string displayPathShort(const std::string &path) {
@@ -1011,11 +1070,20 @@ static AppState screen_editor_file_manager_handle(int key, ScreenContext &ctx) {
             fm.selection = fm.scroll = 0;
             fileMgrRefresh();
         } else if (saveFileEditBeforeSwitch()) {
-            fileEditSetCurrentPath(e.path);
-            loadFileEditCurrent();
-            fileMgrClose();
-            ui_clear(); drawEditor(); ui_commit();
-            return APP_EDITOR;
+            // 先校验目标文件再切路径: 超限文件不改变当前编辑目标, 避免切过去后
+            // 空文档被自动保存覆盖掉原文件。
+            std::string content;
+            TextFileStatus st = readTextFileLimited(e.path, content);
+            if (st != TextFileStatus::Ok) {
+                ctx.statusMessage = textFileStatusMessage(st);
+                ctx.statusDuration = 30;
+            } else {
+                fileEditSetCurrentPath(e.path);
+                loadFileEditContent(content);
+                fileMgrClose();
+                ui_clear(); drawEditor(); ui_commit();
+                return APP_EDITOR;
+            }
         } else {
             ctx.statusMessage = "保存失败";
             ctx.statusDuration = 30;
@@ -1026,7 +1094,12 @@ static AppState screen_editor_file_manager_handle(int key, ScreenContext &ctx) {
 }
 
 static bool saveRecoveryDraftIfChanged() {
+    if (g_editor.loadBlocked) return true;
     std::string text = currentEditorText();
+    if (checkTextContent(text) != TextFileStatus::Ok) {
+        viSetMsg("文档超过上限，未保存草稿");
+        return false;
+    }
     std::string meta;
     meta += std::string("mode=") + (inQuickFileSession() ? "quick" : (inFileEditSession() ? "file" : "journal")) + "\n";
     meta += "filename=" + g_editor.savedFilename + "\n";
@@ -1048,7 +1121,8 @@ static void quickEditSwitchTo(int idx) {
     if (idx < 0) idx = 0;
     if (idx > 9) idx = 9;
     if (idx == quickEditIndex()) return;
-    if (quickEditSave(quickEditIndex(), currentEditorText())) g_journal.clearRecoveryDraft();
+    if (!g_editor.loadBlocked && quickEditSave(quickEditIndex(), currentEditorText()))
+        g_journal.clearRecoveryDraft();
     quickEditSetIndex(idx);
     loadQuickEditFile();
 }
@@ -1247,10 +1321,21 @@ static void searchPrevMatch() {
 }
 
 // 用 replacement 替换文档 [start,end) 字节区间,光标移到替换文本之后。
-static void applyDocReplace(int start, int end, const std::string &repl) {
-    recordUndoSnapshot(UndoGroup::Structural);
+// 返回 false 表示结果超载入上限, 未做任何修改。
+static bool applyDocReplace(int start, int end, const std::string &repl) {
+    size_t est = currentEditorTextSizeEstimate();
+    size_t removed = (size_t)(end - start);
+    size_t base = est > removed ? est - removed : 0;
+    if (base + repl.size() > kTextFileMaxBytes) return false;
+    size_t newSize = base + repl.size();
     std::string doc = currentEditorText();
-    std::string newDoc = doc.substr(0, start) + repl + doc.substr(end);
+    std::string newDoc;
+    newDoc.reserve(newSize + 1);
+    newDoc.append(doc, 0, start);
+    newDoc += repl;
+    newDoc.append(doc, end, std::string::npos);
+    if (checkTextContent(newDoc) != TextFileStatus::Ok) return false;
+    recordUndoSnapshot(UndoGroup::Structural);
     loadLinesIntoEditor(newDoc);
     int off = start + (int)repl.length();
     int cy, cx;
@@ -1261,40 +1346,58 @@ static void applyDocReplace(int start, int end, const std::string &repl) {
     markDirty();
     g_editor.autoSaveTime = esp_timer_get_time() + 3000000;
     g_editor.modifiedSinceSave = true;
+    return true;
 }
 
-static void searchReplaceCurrent() {
+static bool searchReplaceCurrent() {
     auto &sh = g_editor.search;
-    if (sh.matches.empty() || sh.cur < 0) return;
+    if (sh.matches.empty() || sh.cur < 0) return true;
     auto &m = sh.matches[sh.cur];
     int start = m.first, end = m.second;
-    applyDocReplace(start, end, sh.rep);
+    if (!applyDocReplace(start, end, sh.rep)) return false;
     searchAfterTermChange();  // 文档已变,重新计算匹配并定位
+    return true;
 }
 
-// 全部替换,返回替换次数。替换后重新定位匹配。
+// 全部替换,返回替换次数; -1 表示结果超过上限, 未做任何修改。
 static int searchReplaceAll() {
     auto &sh = g_editor.search;
     if (sh.term.empty()) return 0;
     std::string doc = currentEditorText();
     const std::string &t = sh.term;
     const std::string &r = sh.rep;
+    // 先算替换后的总字节数, 增长超限直接放弃, 不构造超大的中间串。
+    size_t newSize = doc.size();
+    size_t scan = 0;
+    while (scan < doc.length()) {
+        size_t f = doc.find(t, scan);
+        if (f == std::string::npos) break;
+        if (r.size() > t.size()) {
+            newSize += r.size() - t.size();
+            if (newSize > kTextFileMaxBytes) return -1;
+        } else {
+            newSize -= t.size() - r.size();
+        }
+        scan = f + t.length();
+    }
     std::string out;
+    out.reserve(newSize + 1);
     size_t pos = 0;
     int count = 0;
     while (pos < doc.length()) {
         size_t f = doc.find(t, pos);
         if (f == std::string::npos) break;
-        out += doc.substr(pos, f - pos);
+        out.append(doc, pos, f - pos);
         out += r;
         pos = f + t.length();
         count++;
     }
-    out += doc.substr(pos);
+    out.append(doc, pos, std::string::npos);
     if (count == 0) {
         searchRefindFrom(posToDocOffset(g_editor.cy, g_editor.cx));
         return 0;
     }
+    if (checkTextContent(out) != TextFileStatus::Ok) return -1;
     recordUndoSnapshot(UndoGroup::Structural);
     loadLinesIntoEditor(out);
     g_editor.hasSelection = false;
@@ -1593,10 +1696,14 @@ static AppState screen_editor_search_handle(int key, ScreenContext &ctx) {
     } else if (key == KEY_CTRL_ENTER || key == KEY_UP) {  // 上一处
         searchPrevMatch();
     } else if (key == 0x12) {  // Ctrl+R: 替换当前
-        searchReplaceCurrent();
+        if (!searchReplaceCurrent()) {
+            ctx.statusMessage = "替换后超过上限，已取消";
+            ctx.statusDuration = 30;
+        }
     } else if (key == 0x01) {  // Ctrl+A: 全部替换
         int n = searchReplaceAll();
-        ctx.statusMessage = (n > 0) ? ("已替换 " + std::to_string(n) + " 处") : "未找到匹配";
+        if (n < 0) ctx.statusMessage = "替换后超过上限，已取消";
+        else ctx.statusMessage = (n > 0) ? ("已替换 " + std::to_string(n) + " 处") : "未找到匹配";
         ctx.statusDuration = 30;
     } else if (key == 0x7F || key == 0x08) {  // Backspace
         searchBackspaceFocused();
@@ -2111,6 +2218,17 @@ static VerticalLayoutMetrics editorVerticalVm() {
 
 static void drawEditor() {
     g_editor.drawnOnce = true;
+    if (g_editor.loadBlocked) {
+        ui_draw_text_centered(SCREEN_H / 2 - 20, "文件超出载入上限");
+        ui_draw_text_centered(SCREEN_H / 2 + 4, g_editor.loadBlockedMsg.c_str());
+        if (inFileEditSession())
+            ui_draw_text_centered(SCREEN_H - 24, "Ctrl+E 选其他文件  Esc 返回");
+        else if (inQuickFileSession())
+            ui_draw_text_centered(SCREEN_H - 24, "F1-F10 切换文件  Esc 返回");
+        else
+            ui_draw_text_centered(SCREEN_H - 24, "Esc 返回（不会覆盖原文件）");
+        return;
+    }
 #if PJOURNAL_IME_PERF_LOG
     s_perfDrawStart = EDITOR_PERF_NOW();
     s_perfLayoutEnd = s_perfDrawStart;
@@ -2663,7 +2781,13 @@ static void startWeatherFetch() {
 
 // ── Editor save helper ────────────────────────────────────────────────────
 static bool saveCurrentContent(bool createHistory = true) {
+    if (g_editor.loadBlocked) return false;
     std::string text = currentEditorText();
+    // 不写出下次自己都载入不了的文件。
+    if (checkTextContent(text) != TextFileStatus::Ok) {
+        viSetMsg("文档超过上限，未保存");
+        return false;
+    }
     if (inQuickFileSession()) {
         // 快捷编辑: 直接写回 /sdcard/{n}.txt, 允许保存空文件
         bool ok = quickEditSave(quickEditIndex(), text, createHistory);
@@ -4488,6 +4612,8 @@ static AppState screen_editor_vi_handle(int key, ScreenContext &ctx, bool &handl
 void screen_editor_init(ScreenContext &ctx) {
     IO_PROBE("screen_editor_init", "total");
     g_editor.lines.clear();
+    g_editor.loadBlocked = false;
+    g_editor.loadBlockedMsg.clear();
     g_editor.autoSaveTime = 0;
     g_editor.savedFilename = ctx.editFilename;
 
@@ -4501,21 +4627,29 @@ void screen_editor_init(ScreenContext &ctx) {
         IO_PROBE("loadFileEditCurrent", "file");
         loadFileEditCurrent();
     } else if (!ctx.editContent.empty()) {
-        size_t pos = 0;
-        while (pos < ctx.editContent.length()) {
-            size_t nl = ctx.editContent.find('\n', pos);
-            g_editor.lines.push_back((nl == std::string::npos) ? ctx.editContent.substr(pos) : ctx.editContent.substr(pos, nl - pos));
-            if (nl == std::string::npos) break;
-            pos = nl + 1;
-        }
-        while (g_editor.lines.size() > 1 && g_editor.lines.back().empty())
-            g_editor.lines.pop_back();
-        if (ctx.editCursorFirstLineEnd) {
-            g_editor.cy = 0;
-            g_editor.cx = (int)g_editor.lines.front().length();
+        TextFileStatus editSt = checkTextContent(ctx.editContent);
+        if (editSt != TextFileStatus::Ok) {
+            g_editor.loadBlocked = true;
+            g_editor.loadBlockedMsg = textFileStatusMessage(editSt);
+            g_editor.lines.push_back("");
+            g_editor.cx = g_editor.cy = 0;
         } else {
-            g_editor.cx = (int)g_editor.lines.back().length();
-            g_editor.cy = (int)g_editor.lines.size() - 1;
+            size_t pos = 0;
+            while (pos < ctx.editContent.length()) {
+                size_t nl = ctx.editContent.find('\n', pos);
+                g_editor.lines.push_back((nl == std::string::npos) ? ctx.editContent.substr(pos) : ctx.editContent.substr(pos, nl - pos));
+                if (nl == std::string::npos) break;
+                pos = nl + 1;
+            }
+            while (g_editor.lines.size() > 1 && g_editor.lines.back().empty())
+                g_editor.lines.pop_back();
+            if (ctx.editCursorFirstLineEnd) {
+                g_editor.cy = 0;
+                g_editor.cx = (int)g_editor.lines.front().length();
+            } else {
+                g_editor.cx = (int)g_editor.lines.back().length();
+                g_editor.cy = (int)g_editor.lines.size() - 1;
+            }
         }
         ctx.editContent.clear();
     } else {
@@ -4573,15 +4707,29 @@ void screen_editor_init(ScreenContext &ctx) {
     std::string recoveryContent, recoveryMeta;
     {
         IO_PROBE("loadRecoveryDraft", "editor");
-        if (g_settings.recoveryDraft() && g_journal.loadRecoveryDraft(recoveryContent, recoveryMeta)) {
+        TextFileStatus recSt = TextFileStatus::NotFound;
+        if (g_settings.recoveryDraft() && !g_editor.loadBlocked)
+            recSt = g_journal.loadRecoveryDraft(recoveryContent, recoveryMeta);
+        if (recSt == TextFileStatus::Ok) {
             g_editor.recoveryPrompt = true;
-            g_editor.recoveryContent = recoveryContent;
-            g_editor.recoveryMeta = recoveryMeta;
+            g_editor.recoveryContent = std::move(recoveryContent);
+            g_editor.recoveryMeta = std::move(recoveryMeta);
         } else {
             g_editor.recoveryPrompt = false;
-            g_editor.recoveryContent.clear();
-            g_editor.recoveryMeta.clear();
+            std::string().swap(g_editor.recoveryContent);
+            std::string().swap(g_editor.recoveryMeta);
+            if (recSt != TextFileStatus::NotFound && recSt != TextFileStatus::Ok) {
+                ctx.statusMessage = std::string("恢复草稿无法载入：") + textFileStatusMessage(recSt);
+                ctx.statusDuration = 30;
+            }
         }
+    }
+    if (g_editor.loadBlocked) {
+        ctx.statusMessage = g_editor.loadBlockedMsg;
+        ctx.statusDuration = 30;
+    } else if (editorVerticalRequested() && !editorVertical()) {
+        ctx.statusMessage = "文档过大，竖排已切回横排";
+        ctx.statusDuration = 30;
     }
     g_editor.lastRecoveryHash = 0;
     g_editor.promptGenerating = false;
@@ -4591,6 +4739,32 @@ void screen_editor_init(ScreenContext &ctx) {
 }
 
 AppState screen_editor_handle(int key, ScreenContext &ctx) {
+    if (g_editor.loadBlocked && !g_editor.fileMgr.active) {
+        if (key == 0x05 && inFileEditSession()) {  // Ctrl+E → 选其他文件
+            fileMgrOpen();
+            drawFileManagerPanel();
+            return APP_EDITOR;
+        }
+        if (key >= KEY_FILE_BASE && key <= KEY_FILE_BASE + 9 && inQuickFileSession()) {
+            quickEditSwitchTo(key - KEY_FILE_BASE);
+            if (g_editor.loadBlocked) {
+                ctx.statusMessage = g_editor.loadBlockedMsg;
+                ctx.statusDuration = 30;
+            }
+            ui_clear(); drawEditor(); ui_commit();
+            return APP_EDITOR;
+        }
+        if (key == 0x1B || key == 0x11) {  // 不保存直接退出, 保护原文件
+            ctx.nextState = APP_SETTINGS;
+            return APP_SETTINGS;
+        }
+        if (key != 0) {
+            ctx.statusMessage = g_editor.loadBlockedMsg;
+            ctx.statusDuration = 30;
+            ui_clear(); drawEditor(); ui_commit();
+        }
+        return APP_EDITOR;
+    }
     const auto& vrows = getVrows();
 
     if (g_editor.promptGenerating) {
@@ -4647,8 +4821,8 @@ AppState screen_editor_handle(int key, ScreenContext &ctx) {
             g_editor.modifiedSinceSave = true;
             g_editor.autoSaveTime = esp_timer_get_time() + 3000000;
             g_editor.recoveryPrompt = false;
-            g_editor.recoveryContent.clear();
-            g_editor.recoveryMeta.clear();
+            std::string().swap(g_editor.recoveryContent);
+            std::string().swap(g_editor.recoveryMeta);
             markDirty();
             ui_clear(); drawEditor(); ui_commit();
             return APP_EDITOR;
@@ -4656,8 +4830,8 @@ AppState screen_editor_handle(int key, ScreenContext &ctx) {
         if (key == 0x1B || key == 'n' || key == 'N') {
             g_journal.clearRecoveryDraft();
             g_editor.recoveryPrompt = false;
-            g_editor.recoveryContent.clear();
-            g_editor.recoveryMeta.clear();
+            std::string().swap(g_editor.recoveryContent);
+            std::string().swap(g_editor.recoveryMeta);
             ui_clear(); drawEditor(); ui_commit();
             return APP_EDITOR;
         }
@@ -4949,6 +5123,10 @@ AppState screen_editor_handle(int key, ScreenContext &ctx) {
     }
 
     if (key == 9) {
+        if (!editorCanGrowBy(4, 0)) {
+            viSetMsg("文档已达上限");
+            ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
+        }
         recordUndoSnapshot(UndoGroup::Structural);
         g_editor.lines[g_editor.cy].insert(g_editor.cx, 4, ' ');
         g_editor.cx += 4;
@@ -5200,6 +5378,10 @@ AppState screen_editor_handle(int key, ScreenContext &ctx) {
 
     // Navigation & editing
     if (key == 0x0A || key == 0x0D) { // Enter
+        if (!editorCanGrowBy(64, 1)) {
+            viSetMsg("文档已达上限");
+            ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
+        }
         recordUndoSnapshot(UndoGroup::Structural);
         if (g_editor.hasSelection) deleteSelection();
         // 列表行在行尾回车时自动续行:下一行带上同款列表标记
@@ -5271,6 +5453,10 @@ AppState screen_editor_handle(int key, ScreenContext &ctx) {
         g_editor.autoSaveTime = esp_timer_get_time() + 3000000;
         g_editor.modifiedSinceSave = true;
     } else if (key >= 0x20 && key <= 0x7E) { // ASCII printable
+        if (!editorCanGrowBy(1, 0)) {
+            viSetMsg("文档已达上限");
+            ui_clear(); drawEditor(); ui_commit(); return APP_EDITOR;
+        }
         recordUndoSnapshot(UndoGroup::Typing);
         if (g_editor.hasSelection) deleteSelection();
         g_editor.lines[g_editor.cy].insert(g_editor.cx, 1, (char)key);
@@ -5609,7 +5795,8 @@ void app_editor_stash_session() {
 
 void app_editor_restore_stashed_session() {
     if (!s_hasStashedEditor) return;
-    g_editor = s_stashedEditor;
+    g_editor = std::move(s_stashedEditor);
+    s_stashedEditor = EditorState{};  // 释放迁移后残留的旧缓冲, 避免长期双份驻留
     s_hasStashedEditor = false;
     g_editor.drawnOnce = false;
     g_ime.setActive(g_editor.imeActive);
@@ -5640,6 +5827,10 @@ static void insertMultilineAt(int cy, int cx, const std::string &text,
     outCy = cy;
     outCx = cx;
     if (text.empty()) return;
+    if (!editorCanGrowBy(text.size(), countNewlines(text))) {
+        viSetMsg("文档已达上限");
+        return;
+    }
     if (text.find('\n') == std::string::npos) {
         g_editor.lines[cy].insert(cx, text);
         outCx = cx + (int)text.length();
@@ -5686,6 +5877,10 @@ static void insertLinesAt(int at, const std::vector<std::string> &lines,
 // Insert text at the cursor, shared by IME commit and voice dictation.
 void editorInsertText(const std::string &text) {
     if (text.empty()) return;
+    if (!editorCanGrowBy(text.size(), countNewlines(text))) {
+        viSetMsg("文档已达上限");
+        return;
+    }
     recordUndoSnapshot(UndoGroup::Typing);
     if (g_editor.hasSelection) deleteSelection();
     int outCy = g_editor.cy, outCx = g_editor.cx;
@@ -5755,6 +5950,10 @@ bool app_editor_paste_text(const std::string &text) {
 
 // Replace the entire editor text (AI polish confirm). Cursor moves to the end.
 void editorReplaceAllText(const std::string &text) {
+    if (checkTextContent(text) != TextFileStatus::Ok) {
+        viSetMsg("文档超过上限");
+        return;
+    }
     recordUndoSnapshot(UndoGroup::Structural);
     loadLinesIntoEditor(text);
     g_editor.scroll = 0;
@@ -5773,6 +5972,10 @@ std::string app_get_selected_text() {
 // Replace only the selected text (selection polish confirm). Cursor ends at
 // the end of the inserted text; the selection is cleared.
 void editorReplaceSelection(const std::string &text) {
+    if (!text.empty() && !editorCanGrowBy(text.size(), countNewlines(text))) {
+        viSetMsg("文档已达上限");
+        return;
+    }
     // deleteSelection() removes the selection, joins its lines and puts the
     // cursor at the selection start — the natural insertion point.
     recordUndoSnapshot(UndoGroup::Structural);

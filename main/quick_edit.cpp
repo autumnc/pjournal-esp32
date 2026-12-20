@@ -53,19 +53,13 @@ std::string quickEditFilePath(int idx) {
 }
 
 std::string quickEditLoad(int idx) {
-    std::string path = quickEditFilePath(idx);
-    repairSafeWriteFile(path);
-    FILE *f = fopen(path.c_str(), "r");
-    if (!f) return "";
-    std::string result;
-    char buf[256];
-    int n;
-    while ((n = fread(buf, 1, sizeof(buf) - 1, f)) > 0) {
-        buf[n] = 0;
-        result += buf;
-    }
-    fclose(f);
-    return result;
+    std::string out;
+    quickEditLoadChecked(idx, out);
+    return out;
+}
+
+TextFileStatus quickEditLoadChecked(int idx, std::string &out) {
+    return readTextFileLimited(quickEditFilePath(idx), out);
 }
 
 static void cleanupQuickHistory(const std::string &dir, int keep) {
@@ -106,8 +100,9 @@ static void saveQuickHistoryVersion(int idx, const std::string &oldContent) {
 bool quickEditSave(int idx, const std::string &text, bool createHistory) {
     std::string path = quickEditFilePath(idx);
     if (createHistory && g_settings.versionHistory() && fileExists(path)) {
-        std::string old = readWholeFile(path);
-        if (old != text) saveQuickHistoryVersion(idx, old);
+        std::string old;
+        if (readTextFileLimited(path, old) == TextFileStatus::Ok && old != text)
+            saveQuickHistoryVersion(idx, old);
     }
     if (!safeWriteFile(path, text)) {
         ESP_LOGE(TAG, "Cannot write %s", path.c_str());

@@ -429,9 +429,17 @@ AppState screen_inspiration_handle(int key, ScreenContext &ctx) {
                 int idx = g.searchResults[g.sel];
                 auto &item = (*g.items)[idx];
                 std::string id = item["id"].asString();
+                std::string editText = item["content"].asString();
+                TextFileStatus editSt = checkTextContent(editText);
+                if (editSt != TextFileStatus::Ok) {
+                    ctx.statusMessage = textFileStatusMessage(editSt);
+                    ctx.statusDuration = 30;
+                    drawSearch();
+                    return APP_INSPIRATION;
+                }
                 g.pendingInspirationId = id;
                 if (g.returnTo == APP_EDITOR) app_editor_stash_session();
-                ctx.editContent = item["content"].asString();
+                ctx.editContent = editText;
                 ctx.editFilename = "__inspiration_" + id;
                 ctx.promptMode = false;
                 ctx.promptText = "灵感";
@@ -510,9 +518,17 @@ AppState screen_inspiration_handle(int key, ScreenContext &ctx) {
         // Edit content in text editor
         auto &item = (*g.items)[g.sel];
         std::string id = item["id"].asString();
+        std::string editText = item["content"].asString();
+        TextFileStatus editSt = checkTextContent(editText);
+        if (editSt != TextFileStatus::Ok) {
+            ctx.statusMessage = textFileStatusMessage(editSt);
+            ctx.statusDuration = 30;
+            drawList();
+            return APP_INSPIRATION;
+        }
         g.pendingInspirationId = id;
         if (g.returnTo == APP_EDITOR) app_editor_stash_session();
-        ctx.editContent = item["content"].asString();
+        ctx.editContent = editText;
         ctx.editFilename = "__inspiration_" + id;
         ctx.promptMode = false;
         ctx.promptText = "灵感";
