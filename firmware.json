@@ -1,0 +1,10 @@
+{
+  "version": "5.1.0",
+  "tag": "v5.1.0",
+  "date": "2026-12-20",
+  "file": "firmware/pjournal-5.1.0-merged.bin",
+  "size": 10454352,
+  "flashOffset": 0,
+  "sha256": "a7b699adbb51833aa1e77fe1453556111f048f3b05c1e28537f4e499780b92e8",
+  "md5": "cfcf44be811573cff7c68a8fc4a10861"
+}
