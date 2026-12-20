@@ -1236,7 +1236,7 @@ static bool isVModePagePrevKey(int key) {
 }
 
 static bool isVModePageNextKey(int key) {
-    return key == IME_KEY_DOWN || key == '=' || key == '\'';
+    return key == IME_KEY_DOWN || key == '=' || key == '\'' || key == '.';
 }
 
 static bool isPredictPagePrevKey(int key) {
@@ -4513,6 +4513,13 @@ void IME::lookupKaomoji(const std::string &query) {
     }
 }
 
+static int currentVModeKind() {
+    std::string k = g_settings.imeVMode();
+    if (k == "number") return IME::V_NUMBER;
+    if (k == "punct") return IME::V_PUNCT;
+    return IME::V_KAOMOJI;
+}
+
 void IME::lookupVMode() {
     clearCandidates();
     _pageStart = 0;
@@ -4520,7 +4527,25 @@ void IME::lookupVMode() {
     _sel = 0;
     std::string body = _code.length() > 1 ? _code.substr(1) : "";
     if (body.empty()) {
-        // 裸 v: 常用文字表情(原中文标点候选改由 v/bd/ 搜索)
+        if (_vModeKind == V_PUNCT) {
+            // 裸 v 标点模式: 等同 v/bd, 出中文标点候选
+            lookupKaomoji("bd");
+            buildPage();
+            return;
+        }
+        if (_vModeKind == V_NUMBER) {
+            // 裸 v 数字模式: 依次列出 0-9 阿拉伯数字、1-10 罗马数字, 固定顺序
+            // 不按词频调整, 方便 40% 配列没有数字键时从候选区选数字。
+            for (int i = 0; i <= 9; i++) {
+                appendCandidate(std::to_string(i), 1);
+            }
+            for (int i = 1; i <= 10; i++) {
+                appendCandidate(romanNumber(i), 1);
+            }
+            buildPage();
+            return;
+        }
+        // 裸 v 颜文字模式: 常用文字表情(原中文标点候选改由 v/bd/ 搜索)
         for (unsigned i = 0; i < K_KAOMOJI_HOT && i < K_KAOMOJI_COUNT; i++) {
             appendCandidate(K_KAOMOJI_TABLE[i].face, 1);
         }
@@ -4540,6 +4565,14 @@ void IME::lookupVMode() {
 
     if (body[0] == '/') {
         std::string num = body.substr(1);
+        if (num.empty()) {
+            // v/ 默认显示常用颜文字, 继续输入编码再过滤
+            for (unsigned i = 0; i < K_KAOMOJI_HOT && i < K_KAOMOJI_COUNT; i++) {
+                appendCandidate(K_KAOMOJI_TABLE[i].face, (int)_code.length());
+            }
+            buildPage();
+            return;
+        }
         bool allDigits = !num.empty();
         for (char c : num) if (c < '0' || c > '9') { allDigits = false; break; }
         if (allDigits) {
@@ -4567,6 +4600,20 @@ void IME::lookupVMode() {
         }
         buildPage();
         return;
+    }
+
+    if (_vModeKind == V_NUMBER) {
+        bool allDigits = !body.empty();
+        for (char c : body) if (c < '0' || c > '9') { allDigits = false; break; }
+        if (allDigits) {
+            uint64_t n = 0;
+            for (char c : body) n = n * 10 + (uint64_t)(c - '0');
+            appendCandidate(chineseDigits(n, false), (int)_code.length());
+            appendCandidate(chineseDigits(n, true), (int)_code.length());
+            if (n >= 1 && n <= 99) appendCandidate(romanNumber((int)n), (int)_code.length());
+            buildPage();
+            return;
+        }
     }
 
     int y = 0, m = 0, d = 0;
@@ -5699,6 +5746,21 @@ bool IME::handleKey(int key, std::string &out) {
         return true;
     }
     if (_vMode) {
+        // 翻页键先于裸 v 标点直出与编码输入: 裸 v 及各类 v 命令统一用 , . 翻页。
+        // 日期输入中的 . 作为分隔符保留(无候选且不是 / 命令时仍进编码)。
+        if (isVModePagePrevKey(key)) { pagePrev(); return true; }
+        if (isVModePageNextKey(key)) {
+            if (key == '.' && _page.empty() && _code.length() > 1 && _code[1] != '/') {
+                if ((int)_code.length() < 32) {
+                    _code += '.';
+                    _displayCodeDirty = true;
+                    lookupVMode();
+                }
+                return true;
+            }
+            pageNext();
+            return true;
+        }
         if (_code == "v" && key >= 0x21 && key <= 0x7E &&
             !((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z') ||
               (key >= '0' && key <= '9') || key == '/')) {
@@ -5708,15 +5770,27 @@ bool IME::handleKey(int key, std::string &out) {
             reset();
             return true;
         }
-        // 数字键直选候选: v/字母编码(含闭合 v/编码/ 与命令 v/t/ v/d/ v/w/)。
-        // 裸v与数字/日期编码不拦截, 数字键继续进编码(如 v/5、v2026-9-7)。
+        // 数字键直选候选: v/字母编码(含闭合 v/编码/ 与命令 v/t/ v/d/ v/w/)
+        // 以及英文/完整日期编码。裸 v 下数字键继续进编码, 保留 v2026.9.7 日期
+        // 快捷输入和数字模式 v123 转换; 数字/日期未输完也不拦截。
         bool vDigitSel = false;
-        if (!_page.empty() && _code.length() > 2 && _code[1] == '/') {
-            std::string q = _code.substr(2);
-            if (!q.empty() && q.back() == '/') q.pop_back();
-            vDigitSel = !q.empty();
-            for (char c : q) {
-                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) { vDigitSel = false; break; }
+        if (!_page.empty() && _code.length() > 1) {
+            if (_code[1] == '/') {
+                std::string q = _code.substr(2);
+                if (!q.empty() && q.back() == '/') q.pop_back();
+                vDigitSel = !q.empty();
+                for (char c : q) {
+                    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) { vDigitSel = false; break; }
+                }
+            } else {
+                std::string body = _code.substr(1);
+                bool allAlpha = !body.empty();
+                for (char c : body) {
+                    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) { allAlpha = false; break; }
+                }
+                int y = 0, m = 0, d = 0;
+                bool isDate = parseDateParts(body, y, m, d);
+                vDigitSel = allAlpha || isDate;
             }
         }
         if (vDigitSel && key >= '1' && key <= '9') { commit(key - '1', out); return true; }
@@ -5759,8 +5833,6 @@ bool IME::handleKey(int key, std::string &out) {
             return true;
         }
         if (key == 27) { reset(); return true; }
-        if (isVModePagePrevKey(key)) { pagePrev(); return true; }
-        if (isVModePageNextKey(key)) { pageNext(); return true; }
         return true;
     }
     if (_predicting) {
@@ -5799,6 +5871,7 @@ bool IME::handleKey(int key, std::string &out) {
             }
             if (!_deleteMode && !_lfMode && cl == 'v') {
                 _vMode = true;
+                _vModeKind = currentVModeKind();
                 _code = "v";
                 _displayCodeDirty = true;
                 lookupVMode();
@@ -5869,6 +5942,7 @@ bool IME::handleKey(int key, std::string &out) {
         }
         if (_code.length() == 0 && !_deleteMode && !_lfMode && cl == 'v') {
             _vMode = true;
+            _vModeKind = currentVModeKind();
             _code = "v";
             _displayCodeDirty = true;
             lookupVMode();

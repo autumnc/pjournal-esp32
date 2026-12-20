@@ -51,6 +51,7 @@ using UserPrefixIndex =
 class IME {
 public:
     enum Scheme { WUBI = 0, PINYIN = 1, SHUANGPIN = 2 };
+    enum VModeKind { V_KAOMOJI = 0, V_NUMBER = 1, V_PUNCT = 2 };
 
     bool begin();
     bool loaded() const { return _loaded; }
@@ -336,6 +337,7 @@ private:
 
     bool _deleteMode = false;
     bool _vMode = false;
+    int _vModeKind = V_KAOMOJI;  // 进入 v 模式时按设置解析
     std::vector<std::pair<std::string, std::string>> _pendingUserWordLearns;
     std::vector<std::pair<std::string, std::string>> _recentSingleCommits;
     std::vector<std::pair<std::string, std::string>> _recentCommittedWords;

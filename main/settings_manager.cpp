@@ -180,6 +180,7 @@ std::string SettingsManager::homeView() { return getString("home_view", "week");
 
 std::string SettingsManager::inputMode() { return getString("input_mode", "normal"); }
 std::string SettingsManager::imeFuzzy() { return getString("ime_fuzzy", "zcs"); }
+std::string SettingsManager::imeVMode() { return getString("ime_v_mode", "kaomoji"); }
 std::string SettingsManager::imePredictMode() { return getString("ime_predict_mode", "always"); }
 bool SettingsManager::imeSentence() { return getString("ime_sentence", "1") == "1"; }
 bool SettingsManager::imeDocContext() { return getString("ime_doc_context", "1") == "1"; }

@@ -91,6 +91,7 @@ static const SettingField SETTINGS_FIELDS[] = {
     {"_font_size", "字体大小", false, true, SG_EDITOR},
     // 输入法
     {"_ime_fuzzy", "拼音模糊音", false, true, SG_IME},
+    {"_ime_v_mode", "V键模式", false, true, SG_IME},
     {"_ime_predict_mode", "联想候选", false, true, SG_IME},
     {"ime_candidate_highlight", "候选高亮", false, false, SG_IME},
     {"ime_sentence", "整句候选", false, false, SG_IME},
@@ -274,6 +275,19 @@ static int imePredictIndex(const char *k) {
 static const char *imePredictNext(int idx) {
     int n = (int)(sizeof(IME_PREDICT_OPTS) / sizeof(IME_PREDICT_OPTS[0]));
     return IME_PREDICT_OPTS[(idx + 1) % n].key;
+}
+// v 键模式: 裸 v 直接进入的模式; key 是 settings 值
+static const TimbreOpt IME_V_MODE_OPTS[] = {
+    {"kaomoji", "颜文字"}, {"number", "数字"}, {"punct", "标点符号"},
+};
+static int imeVModeIndex(const char *k) {
+    for (int i = 0; i < (int)(sizeof(IME_V_MODE_OPTS) / sizeof(IME_V_MODE_OPTS[0])); i++)
+        if (strcmp(k, IME_V_MODE_OPTS[i].key) == 0) return i;
+    return 0;
+}
+static const char *imeVModeNext(int idx) {
+    int n = (int)(sizeof(IME_V_MODE_OPTS) / sizeof(IME_V_MODE_OPTS[0]));
+    return IME_V_MODE_OPTS[(idx + 1) % n].key;
 }
 // 字母选字触发键: 候选模式下按一下, qwertyuio 当作 1..9 选字(40% 配列)。
 // 修饰键靠 bt_keyboard 的"单击"检测(组合键不会触发), off 关闭。
@@ -1909,6 +1923,11 @@ AppState screen_settings_handle(int key, ScreenContext &ctx) {
                     imeFuzzyNext(imeFuzzyIndex(g_settings.imeFuzzy().c_str())));
                 return APP_SETTINGS;
             }
+            if (strcmp(f.key, "_ime_v_mode") == 0) {
+                g_settings.setString("ime_v_mode",
+                    imeVModeNext(imeVModeIndex(g_settings.imeVMode().c_str())));
+                return APP_SETTINGS;
+            }
             if (strcmp(f.key, "_ime_predict_mode") == 0) {
                 g_settings.setString("ime_predict_mode",
                     imePredictNext(imePredictIndex(g_settings.imePredictMode().c_str())));
@@ -2060,6 +2079,9 @@ static void drawSettingsBrowse(bool doCommit) {
                 snprintf(buf, sizeof(buf), "▶ %s: %s%s", f.label,
                          IME_FUZZY_OPTS[imeFuzzyIndex(g_settings.imeFuzzy().c_str())].label,
                          restartRequiredField(f.key) ? " 重启" : "");
+            } else if (strcmp(f.key, "_ime_v_mode") == 0) {
+                snprintf(buf, sizeof(buf), "▶ %s: %s", f.label,
+                         IME_V_MODE_OPTS[imeVModeIndex(g_settings.imeVMode().c_str())].label);
             } else if (strcmp(f.key, "_ime_predict_mode") == 0) {
                 snprintf(buf, sizeof(buf), "▶ %s: %s", f.label,
                          IME_PREDICT_OPTS[imePredictIndex(g_settings.imePredictMode().c_str())].label);
